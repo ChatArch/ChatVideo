@@ -35,7 +35,7 @@ chatvideo = "chatvideo.config"
 
 [project.optional-dependencies]
 web = ["fastapi>=0.110,<1.0", "uvicorn[standard]>=0.27,<1.0", "python-multipart>=0.0.9,<1.0", "ChatLogin[web]>=0.2.0,<0.3.0"]
-worker = ["fastapi>=0.110,<1.0", "uvicorn>=0.27,<1.0", "torch>=2.4", "diffusers>=0.35", "transformers>=4.50", "accelerate>=1.0", "ftfy", "pillow", "imageio>=2.30", "imageio-ffmpeg>=0.5,<1.0", "sentencepiece"]
+worker = ["fastapi>=0.110,<1.0", "uvicorn>=0.27,<1.0", "torch>=2.6", "diffusers>=0.35", "transformers>=4.50", "accelerate>=1.0", "ftfy", "pillow", "imageio>=2.30", "imageio-ffmpeg>=0.5,<1.0", "sentencepiece"]
 dev = ["build", "pytest", "twine", "httpx>=0.27,<1.0"]
 docs = ["mkdocs>=1.6,<2.0", "mkdocs-material>=9.5,<9.7", "mkdocs-static-i18n>=1.2,<2.0", "mike>=2.0,<3.0"]
 
