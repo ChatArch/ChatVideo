@@ -127,11 +127,17 @@ RATIO_SIZES = {"16:9": (1280, 720), "9:16": (720, 1280), "1:1": (960, 960), "4:3
 
 def _normalize(src: Path, out: Path, width: int, height: int, fps: int, ffmpeg: str | None) -> Path:
     info = probe(src, ffmpeg)
-    vf = f"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps={fps},format=yuv420p"
+    src_w, src_h = info.get("width") or 0, info.get("height") or 0
+    close = src_w and src_h and abs((src_w / src_h) / (width / height) - 1) <= 0.12
+    if close:  # nearly the same shape (e.g. 832x480 into 16:9): fill the frame, trim the edges
+        fit = f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height}"
+    else:  # a different shape: keep everything, letterbox
+        fit = f"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black"
+    vf = f"{fit},setsar=1,fps={fps},format=yuv420p"
     args = ["-i", str(src)]
     if not info["has_audio"]:
         args += ["-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=44100", "-shortest"]
-    args += ["-map", "0:v:0", "-map", "0:a:0" if info["has_audio"] else "1:a:0", "-vf", vf, "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-c:a", "aac", "-ar", "44100", "-ac", "2", str(out)]
+    args += ["-map", "0:v:0", "-map", "0:a:0" if info["has_audio"] else "1:a:0", "-vf", vf, "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-ar", "44100", "-ac", "2", str(out)]
     run(args, ffmpeg)
     return out
 
@@ -159,7 +165,7 @@ def concat(clips: Iterable[Path], out: Path, *, ratio: str = "16:9", fps: int = 
             parts.append(f"[{vprev}][{index}:v]xfade=transition=fade:duration={fade}:offset={offset:.3f}[{vout}]")
             parts.append(f"[{aprev}][{index}:a]acrossfade=d={fade}[{aout}]")
             vprev, aprev = vout, aout
-        args += ["-filter_complex", ";".join(parts), "-map", f"[{vprev}]", "-map", f"[{aprev}]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-c:a", "aac", "-movflags", "+faststart", str(out)]
+        args += ["-filter_complex", ";".join(parts), "-map", f"[{vprev}]", "-map", f"[{aprev}]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags", "+faststart", str(out)]
         run(args, ffmpeg)
     else:
         listing = work / "list.txt"
@@ -212,7 +218,7 @@ def add_subtitles(video: Path, srt: Path, out: Path, ffmpeg: str | None = None) 
     if has_filter("subtitles", ffmpeg):
         escaped = str(srt).replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
         try:
-            run(["-i", str(video), "-vf", f"subtitles='{escaped}':force_style='FontSize=20,Outline=1'", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-c:a", "copy", "-movflags", "+faststart", str(out)], ffmpeg)
+            run(["-i", str(video), "-vf", f"subtitles='{escaped}':force_style='FontSize=20,Outline=1'", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "copy", "-movflags", "+faststart", str(out)], ffmpeg)
             return out, "burned"
         except MediaError:
             pass

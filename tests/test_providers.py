@@ -98,3 +98,27 @@ def test_numeric_select_snaps_to_nearest_option():
     assert param.clean("6") == 5
     assert param.clean(9) == 10
     assert param.clean("abc") == 5
+
+
+def test_local_channel_configured_only_for_models_a_worker_lists(tmp_path):
+    import json
+
+    from chatvideo.catalog import build_catalog
+    from chatvideo.config import Settings
+
+    workers = json.dumps([{"id": "gpu0", "url": "http://127.0.0.1:1", "models": ["wan2.1-t2v-1.3b"]}])
+    catalog = build_catalog(Settings.from_env(home=tmp_path, local_workers=workers))
+    assert catalog.configured(catalog.get("local:wan2.1-t2v-1.3b"))
+    assert not catalog.configured(catalog.get("local:wan2.2-ti2v-5b"))
+
+
+def test_composed_media_is_browser_playable_420(tmp_path):
+    import subprocess
+
+    from chatvideo import media
+
+    clip = media.demo_video(tmp_path / "a.mp4", 1.0, 832, 480)
+    srt = media.write_srt([(0.1, 0.9, "字幕")], tmp_path / "a.srt")
+    out, _ = media.add_subtitles(media.concat([clip, clip], tmp_path / "joined.mp4", ratio="16:9", transition="fade"), srt, tmp_path / "final.mp4")
+    probe = subprocess.run([media.ffmpeg_bin(), "-i", str(out)], capture_output=True, text=True).stderr
+    assert "yuv420p" in probe and "1280x720" in probe

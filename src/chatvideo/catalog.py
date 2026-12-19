@@ -177,7 +177,10 @@ class Catalog:
 
     def configured(self, spec: ModelSpec) -> bool:
         provider = self.providers.get(spec.provider)
-        return bool(provider and provider.configured())
+        if not (provider and provider.configured()):
+            return False
+        serves = getattr(provider, "serves", None)
+        return serves(spec.model) if serves else True
 
     def usable(self, capability: str) -> list[ModelSpec]:
         rank = {"api": 0, "local": 1, "demo": 2}

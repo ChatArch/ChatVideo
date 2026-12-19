@@ -26,6 +26,10 @@ class LocalProvider(Provider):
     def configured(self) -> bool:
         return bool(self.workers)
 
+    def serves(self, model: str) -> bool:
+        """A worker listing ``models`` serves only those; one without a list may serve any."""
+        return any(not worker.get("models") or model in worker["models"] for worker in self.workers)
+
     def _headers(self, worker: dict) -> dict[str, str]:
         return {"Authorization": f"Bearer {worker['token']}"} if worker.get("token") else {}
 

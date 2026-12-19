@@ -97,9 +97,15 @@ class Engine:
     def _dtype(self):
         import torch
 
-        if torch.cuda.is_available() and torch.cuda.is_bf16_supported():
-            return torch.bfloat16
-        return torch.float16
+        return torch.bfloat16 if self._native_bf16() else torch.float16
+
+    def _native_bf16(self) -> bool:
+        # Turing (sm_75) and older report bf16 "supported" but only emulate it.
+        import torch
+
+        if not torch.cuda.is_available():
+            return False
+        return torch.cuda.get_device_capability(torch.device(self.device))[0] >= 8
 
     def _load(self, key: str):
         if self.loaded_key == key and self.pipe is not None:
@@ -278,7 +284,7 @@ class Engine:
             if torch.cuda.is_available():
                 props = torch.cuda.get_device_properties(torch.device(self.device))
                 free, total = torch.cuda.mem_get_info(torch.device(self.device))
-                gpu = {"name": props.name, "total_gb": round(total / 2**30, 1), "free_gb": round(free / 2**30, 1), "bf16": torch.cuda.is_bf16_supported()}
+                gpu = {"name": props.name, "total_gb": round(total / 2**30, 1), "free_gb": round(free / 2**30, 1), "bf16": self._native_bf16()}
         except Exception as exc:
             gpu = {"error": str(exc)}
         busy = sum(1 for job in self.jobs.values() if job["status"] in ("queued", "running"))
