@@ -1,6 +1,6 @@
 # ChatVideo Workflow Blueprint
 
-This document records ChatVideo's image-to-video workflow planning. It is documentation, not a current CLI feature; capability names describe future tool boundaries and do not mean matching `chatvideo` subcommands exist today.
+This document records ChatVideo's image-to-video workflow. The storyboard first/last-frame chain and composition are implemented as of 0.2.0 (see [Implemented vs Planned](#implemented-vs-planned)); review publishing and final delivery are still planned, and their names do not mean matching `chatvideo` subcommands exist.
 
 ## Design Goals
 
@@ -9,7 +9,7 @@ This document records ChatVideo's image-to-video workflow planning. It is docume
 - Keep review artifacts separate from durable final deliverables.
 - Make every generated clip traceable through local manifests without storing secrets.
 - Support one-segment-at-a-time review for expensive or uncertain generation jobs.
-- Leave provider details behind ChatEnv-style environment profiles and future adapters.
+- Keep provider details behind ChatEnv-managed environment configuration and per-provider adapters.
 
 ## Current User Model
 
@@ -29,9 +29,9 @@ segment-02: frame-02.png -> frame-03.png
 final.mp4:  segment-01 + segment-02
 ```
 
-This page is a design note for future tool behavior. The current executable CLI only exposes `chatvideo --help`, `chatvideo --version`, and `chatvideo --tree`.
+The storyboard implements both modes: keyframe mode generates every shot on its own and neighbours share the boundary frame; relay mode takes each finished clip's last frame as the next shot's first frame.
 
-## Planned Capabilities
+## Capabilities
 
 <div class="grid cards" markdown>
 
@@ -96,20 +96,17 @@ Expected behavior:
 - Avoid embedding user-specific source descriptions in reusable templates.
 - Prefer generic metadata such as duration, resolution, codec, audio presence, and artifact role.
 
-## Current Capability And Planned Boundaries
+## Implemented vs Planned { #implemented-vs-planned }
 
-<div class="grid cards" markdown>
+| Capability | State | Where |
+| --- | --- | --- |
+| Text, image, first/last-frame and reference video | Implemented | `chatvideo video gen`, the Video page |
+| Storyboard: shots linked by first/last frames, keyframe and relay modes | Implemented | Storyboard page |
+| Composition: crossfade, ChatVoice narration, subtitles, background music | Implemented | Storyboard page |
+| Local clip concatenation | Implemented | `chatvideo concat` |
+| Review one segment before continuing | Partial | A single shot can be redone; there is no separate approval step |
+| Temporary review-link publishing | Planned | — |
+| Final export and verification (duration, streams, size, URL reachability) | Planned | — |
+| Trim and transition editing of existing videos | Planned | — |
 
--   **Implemented**
-
-    The current CLI exposes only help, version, and generated tree entry points.
-
--   **Planned**
-
-    Editing, generation, review, and final-delivery video operations are documentation blueprints only.
-
--   **Safe Defaults**
-
-    Raw images and provider credentials stay in the local environment by default; reusable docs record only generic workflows and metadata.
-
-</div>
+Raw images and provider credentials stay in the local environment by default; reusable docs record only generic workflows and metadata.

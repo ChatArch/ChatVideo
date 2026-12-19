@@ -1,5 +1,22 @@
 # 更新日志
 
+## 2026-12-18
+
+### 新增
+
+- 发布 `0.2.0`：ChatVideo 成为图片与视频生成工作台，支持文生图、改图、文生视频、图生视频、首尾帧视频和参考图生视频。
+- 云端通道：可灵、火山方舟（Seedance / Seedream）、阿里云百炼（万相 / 千问图像）、MiniMax 海螺；Gemini 先登记为“预留”。本地通道：GPU worker 上的 diffusers Wan 2.1 / 2.2 与 Qwen-Image；另有免费的 ffmpeg 演示通道。
+- 网站 `chatvideo serve`（`.[web]`）：首页、图片、视频、故事板、素材库、模型通道；任务面板经 SSE 实时更新；按月预算与付费角色；账号由 ChatLogin 管理。
+- 故事板：镜头用首尾帧相连，支持关键帧模式和接力模式；合成支持淡入淡出、ChatVoice 旁白、字幕和背景音乐。
+- 新命令：`serve`、`channels`、`image gen`、`video gen`、`job list` / `job show`、`concat`、`worker serve`、`worker pull`；`--tree` / `--tree-brief` 随之更新。
+- 配置由 ChatEnv 的 `ChatVideoConfig` 管理，变量统一以 `CHATVIDEO_` 开头。
+- 可选依赖 `web`（网站）与 `worker`（GPU 主机）。
+
+### 变更
+
+- 引入 ChatEnv 与 ChatLogin 依赖；此前“不引入 ChatEnv”的说明作废。
+- 重写中英文 README、文档首页和 CLI 树页；工作流蓝图标出已实现与规划中的部分。
+
 ## 2026-08-22
 
 ### 新增

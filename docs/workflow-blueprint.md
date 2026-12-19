@@ -1,6 +1,6 @@
 # ChatVideo 工作流蓝图
 
-本文记录 ChatVideo 的图片到视频工作流规划。它是文档，不是当前 CLI 功能；这里的能力名用于说明未来工具边界，不表示现在已经有对应的 `chatvideo` 子命令。
+本文记录 ChatVideo 的图片到视频工作流。其中故事板首尾帧链和合成已在 0.2.0 实现（见[实现与规划](#implemented-vs-planned)），review 发布与 final 交付仍是规划；规划里的能力名不表示已有对应的 `chatvideo` 子命令。
 
 ## 设计目标
 
@@ -9,7 +9,7 @@
 - 把临时 review 产物和长期最终产物明确分开。
 - 每个生成片段都应通过本地 manifest 可追踪，但 manifest 不保存密钥。
 - 对成本高或不确定的生成任务，支持逐段 review 后再继续。
-- provider 细节交给 ChatEnv 风格的环境配置和后续 adapter。
+- provider 细节交给 ChatEnv 管理的环境配置和各 provider adapter。
 
 ## 当前需求模型
 
@@ -29,9 +29,9 @@ segment-02: frame-02.png -> frame-03.png
 final.mp4:  segment-01 + segment-02
 ```
 
-这些内容是未来工具能力的设计说明。当前可执行 CLI 只有 `chatvideo --help`、`chatvideo --version` 和 `chatvideo --tree`。
+故事板里的两种出片方式已经实现：关键帧模式（每个镜头独立生成，相邻镜头共用边界帧）和接力模式（上一段完成后，取它的尾帧作为下一段的首帧）。
 
-## 规划能力
+## 能力划分
 
 <div class="grid cards" markdown>
 
@@ -96,20 +96,17 @@ review 与 final 的边界要清楚：review 链接可以是临时的，final �
 - 可复用模板不嵌入用户特定的素材描述。
 - 优先记录通用元数据：时长、分辨率、编码、音轨和产物角色。
 
-## 当前能力与规划边界
+## 实现与规划 { #implemented-vs-planned }
 
-<div class="grid cards" markdown>
+| 能力 | 状态 | 位置 |
+| --- | --- | --- |
+| 文生视频、图生视频、首尾帧、参考图视频 | 已实现 | `chatvideo video gen`、网站“视频”页 |
+| 故事板：镜头用首尾帧相连，关键帧 / 接力两种模式 | 已实现 | 网站“故事板”页 |
+| 合成：淡入淡出转场、ChatVoice 旁白、字幕、背景音乐 | 已实现 | 网站“故事板”页 |
+| 本地片段拼接 | 已实现 | `chatvideo concat` |
+| 逐段确认后再继续 | 部分实现 | 网站可只重做单个镜头；没有单独的审批步骤 |
+| 临时 review 链接发布 | 规划中 | — |
+| final 导出与校验（时长、音视频流、大小、URL 可访问性） | 规划中 | — |
+| 已有视频的裁剪、转场编辑 | 规划中 | — |
 
--   **已实现**
-
-    当前 CLI 只有帮助和版本入口。
-
--   **规划中**
-
-    剪辑、生成、review、final 等视频操作能力还只是文档蓝图。
-
--   **安全默认值**
-
-    原始图片和 provider 凭据默认留在本地环境；可复用文档只记录通用流程和元数据。
-
-</div>
+原始图片和 provider 凭据默认留在本地环境；可复用文档只记录通用流程和元数据。

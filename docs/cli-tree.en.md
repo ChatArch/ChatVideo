@@ -1,73 +1,72 @@
 # ChatVideo CLI Tree
 
-This page lists only command entries that are implemented today. ChatVideo uses the shared `chatstyle.add_tree_option()` to generate its tree from the real Click registry. Image-to-video, first/last-frame, review, and final-delivery flows live in the [workflow blueprint](workflow-blueprint.md), not in the CLI.
+This page lists the commands that are implemented today. ChatVideo uses the shared `chatstyle.add_tree_option()` to generate the tree from the real Click registry.
 
-- `chatvideo --tree` includes parameter signatures for interface review.
-- `chatvideo --tree-brief` keeps the same nodes and descriptions while omitting parameter signatures.
+- `chatvideo --tree` shows parameter signatures, for interface review.
+- `chatvideo --tree-brief` keeps the same nodes and descriptions without signatures.
 
-The current CLI is root-only and has no business-command parameters, so the full and brief views are identical.
-
-## Full Command Tree
+## Full Tree
 
 ```text
 chatvideo
 ├── --help  # Show this message and exit.
 ├── --version  # Show the version and exit.
 ├── --tree  # Print the registered CLI tree and exit.
-└── --tree-brief  # Print the registered CLI tree without parameter signatures and exit.
+├── --tree-brief  # Print the registered CLI tree without parameter signatures and exit.
+├── channels [--capability CAPABILITY] [--json]  # List channels: configured, reserved, price notes.
+├── concat <CLIPS...> [--out OUT] [--ratio RATIO] [--transition TRANSITION]  # Join local clips into one mp4 (normalised size, fps and audio).
+├── image  # Image generation.
+│   └── gen <PROMPT> [--edit EDIT-SRC] [--channel CHANNEL] [--param PARAM] [--owner OWNER] [--no-wait] [--out OUT]  # Text-to-image, or image editing with --edit.
+├── job  # Inspect jobs.
+│   ├── list [--limit LIMIT]  # Recent jobs.
+│   └── show <JOB-ID>  # One job with its outputs.
+├── serve [--host HOST] [--port PORT]  # Run the web app (ChatLogin accounts, jobs, storyboard).
+├── video  # Video generation.
+│   └── gen [PROMPT] [--first FIRST] [--last LAST] [--ref REFS] [--channel CHANNEL] [--param PARAM] [--owner OWNER] [--no-wait] [--out OUT]  # Text, first-frame, first+last-frame or reference video.
+└── worker  # Local GPU worker (runs on a GPU host, serves open-weight models).
+    ├── pull <MODEL> [--endpoint ENDPOINT]  # Download a worker model's weights with curl (works through a mirror).
+    └── serve [--host HOST] [--port PORT] [--models MODELS] [--device DEVICE] [--offload] [--low-vram]  # Serve open-weight models over HTTP for the local channel.
 ```
 
-## Brief Command Tree
+## Brief Tree
 
 ```text
 chatvideo
 ├── --help  # Show this message and exit.
 ├── --version  # Show the version and exit.
 ├── --tree  # Print the registered CLI tree and exit.
-└── --tree-brief  # Print the registered CLI tree without parameter signatures and exit.
+├── --tree-brief  # Print the registered CLI tree without parameter signatures and exit.
+├── channels  # List channels: configured, reserved, price notes.
+├── concat  # Join local clips into one mp4 (normalised size, fps and audio).
+├── image  # Image generation.
+│   └── gen  # Text-to-image, or image editing with --edit.
+├── job  # Inspect jobs.
+│   ├── list  # Recent jobs.
+│   └── show  # One job with its outputs.
+├── serve  # Run the web app (ChatLogin accounts, jobs, storyboard).
+├── video  # Video generation.
+│   └── gen  # Text, first-frame, first+last-frame or reference video.
+└── worker  # Local GPU worker (runs on a GPU host, serves open-weight models).
+    ├── pull  # Download a worker model's weights with curl (works through a mirror).
+    └── serve  # Serve open-weight models over HTTP for the local channel.
 ```
 
-## Current Capabilities
+## Commands
 
-<div class="grid cards" markdown>
+| Command | Purpose |
+| --- | --- |
+| `serve` | Start the web app (ChatLogin accounts, jobs, storyboard); default `127.0.0.1:18095`. |
+| `channels` | List channels with their state and price notes; `--capability` filters, `--json` prints JSON. |
+| `image gen` | Text-to-image; with `--edit` and a source image it edits instead. |
+| `video gen` | Text-to-video; `--first` makes image-to-video, `--first` + `--last` first/last-frame video, repeatable `--ref` reference video. |
+| `job list` / `job show` | Recent jobs, and one job with its outputs. |
+| `concat` | Join local clips into one mp4 with normalised size, frame rate and audio; optional crossfade. |
+| `worker serve` | Start the local model service on a GPU host. |
+| `worker pull` | Download local model weights, optionally through a mirror endpoint. |
 
--   **Help Entry**
-
-    `chatvideo --help` shows the current command surface. There are no video-operation subcommands yet.
-
--   **Version Entry**
-
-    `chatvideo --version` confirms the installed ChatVideo package version.
-
--   **Full CLI Tree**
-
-    `chatvideo --tree` generates the registered command tree with parameter signatures.
-
--   **Brief CLI Tree**
-
-    `chatvideo --tree-brief` generates the same nodes without business-command parameter signatures.
-
--   **No Design Command**
-
-    Workflow blueprints are documentation, not tool behavior; therefore there is no `chatvideo design` command.
-
-</div>
-
-## Planned Boundaries { #planned-boundaries }
-
-These capabilities are described only in the documentation blueprint; they are not runnable subcommands yet:
-
-| Planned capability | Status | Notes |
-| --- | --- | --- |
-| `edit` | Planned | Future editing, concatenation, and transition operations for existing clips. |
-| `generate text` | Planned | Future text-to-video provider jobs. |
-| `generate image` | Planned | Future ordered-keyframe image-to-video jobs. |
-| `generate frames` | Planned | Future adjacent first/last-frame segment generation. |
-| `review` | Planned | Future temporary review artifact publishing. |
-| `final` | Planned | Future final artifact verification and delivery. |
+Options shared by the generation commands: `--channel` (channel id or `auto`), `--param key=value` (ratio, duration, resolution, ...), `--owner`, `--no-wait` (only enqueue; a running web app executes it), `--out` (copy the result). An input image is an asset id or a local file path.
 
 ## Update Rules
 
-- Only behavior that performs real video workflow work should enter the CLI.
-- Markdown design notes stay in docs; do not wrap them as CLI commands.
-- When a runnable command is added, let `chatvideo --tree` / `chatvideo --tree-brief` reflect the registered command surface first, then sync this page, tests, and deeper usage docs.
+- When adding a command, make `chatvideo --tree` / `chatvideo --tree-brief` reflect the real registry first, then sync this page, the README and the tests.
+- The two code blocks above must match `render_click_tree(main, root_name="chatvideo")` and its `brief=True` form exactly; a test checks this.
