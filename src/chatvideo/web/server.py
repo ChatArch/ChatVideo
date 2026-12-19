@@ -1,0 +1,437 @@
+"""FastAPI app: ChatLogin accounts, jobs, assets, projects, storyboard, public /v1 API."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import mimetypes
+import time
+from datetime import datetime
+from importlib import resources
+from pathlib import Path
+from typing import Any
+
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
+from starlette.concurrency import run_in_threadpool
+
+from chatvideo import __version__, media
+from chatvideo.catalog import CAP_LABEL, build_catalog
+from chatvideo.config import Settings
+from chatvideo.jobs import JobError, JobRunner, month_start, register_file
+from chatvideo.store import JOB_ACTIVE, Store
+from chatvideo.storyboard import Storyboard
+
+log = logging.getLogger("chatvideo.web")
+MAX_UPLOAD = 200 * 1024 * 1024
+STATIC = resources.files("chatvideo.web") / "static"
+
+
+class Viewer:
+    """The signed-in user as the app sees it."""
+
+    def __init__(self, user_id: str, name: str, role: str) -> None:
+        self.id, self.name, self.role = user_id, name, role
+
+    @property
+    def admin(self) -> bool:
+        return self.role in ("owner", "admin")
+
+    def scope(self) -> str | None:
+        """Owner filter for listings: admins see everything."""
+        return None if self.admin else self.id
+
+
+def _role(principal) -> str:
+    role = getattr(principal, "role", "user")
+    return getattr(role, "value", str(role))
+
+
+def create_app(settings: Settings | None = None, *, auth=None, start_runner: bool = True) -> FastAPI:
+    settings = settings or Settings.from_env()
+    settings.data_dir.mkdir(parents=True, exist_ok=True)
+    store = Store(settings.db_path)
+    catalog = build_catalog(settings)
+    runner = JobRunner(settings, store, catalog)
+    board = Storyboard(settings, store, runner)
+
+    from contextlib import asynccontextmanager
+
+    @asynccontextmanager
+    async def lifespan(_app):
+        if start_runner:
+            runner.start()
+        try:
+            yield
+        finally:
+            runner.stop()
+
+    app = FastAPI(title="ChatVideo", version=__version__, docs_url=None, redoc_url=None, lifespan=lifespan)
+    app.state.settings, app.state.store, app.state.catalog, app.state.runner, app.state.board = settings, store, catalog, runner, board
+
+    if auth is None:
+        from chatlogin.managed_web import create_managed_auth
+
+        auth = create_managed_auth(
+            instance=settings.login_instance, origin=settings.origin, home=settings.home / "accounts",
+            pages=True, allow_insecure_loopback=settings.origin.startswith("http://127.0.0.1") or settings.origin.startswith("http://localhost"),
+        )
+    app.state.auth = auth
+    app.include_router(auth.router)
+
+    async def viewer(request: Request) -> Viewer:
+        principal = await auth.current_user(request)
+        return Viewer(principal.user_id, principal.display_name or principal.user_id, _role(principal))
+
+    async def writer(request: Request) -> Viewer:
+        principal = await auth.csrf_user(request)
+        return Viewer(principal.user_id, principal.display_name or principal.user_id, _role(principal))
+
+    def own(record: dict[str, Any] | None, who: Viewer, what: str = "记录") -> dict[str, Any]:
+        if record is None:
+            raise HTTPException(404, f"{what}不存在")
+        if not who.admin and record.get("owner") != who.id:
+            raise HTTPException(403, "没有权限")
+        return record
+
+    def project_of(project_id: str, who: Viewer) -> dict[str, Any]:
+        return own(store.get_project(project_id), who, "项目")
+
+    def asset_view(asset: dict[str, Any]) -> dict[str, Any]:
+        item = dict(asset)
+        item["url"] = f"/files/{asset['id']}"
+        item["thumb_url"] = f"/files/{asset['id']}/thumb" if asset.get("thumb") else None
+        item.pop("path", None)
+        item.pop("thumb", None)
+        return item
+
+    def job_view(job: dict[str, Any]) -> dict[str, Any]:
+        item = dict(job)
+        item.pop("upstream_id", None)  # upstream task ids stay on the server
+        spec = catalog.get(job["channel"])
+        item["channel_label"] = spec.label if spec else ("ffmpeg 合成" if job["channel"] == "local:ffmpeg" else job["channel"])
+        item["capability_label"] = CAP_LABEL.get(job["capability"], "合成" if job["capability"] == "compose" else job["capability"])
+        item["output_assets"] = [asset_view(asset) for asset in (store.get_asset(a) for a in job.get("outputs") or []) if asset]
+        return item
+
+    def fail(exc: JobError):
+        raise HTTPException(exc.status, str(exc))
+
+    # ------------------------------------------------------------- pages
+    @app.get("/", response_class=HTMLResponse)
+    async def index(request: Request) -> Response:
+        try:
+            await auth.current_user(request)
+        except HTTPException:
+            return RedirectResponse("/auth/?next=/", status_code=303)
+        return HTMLResponse((STATIC / "index.html").read_text(encoding="utf-8"))
+
+    @app.get("/static/{name}")
+    async def static(name: str) -> Response:
+        target = STATIC / name
+        if "/" in name or not target.is_file():
+            raise HTTPException(404)
+        return Response(target.read_bytes(), media_type=mimetypes.guess_type(name)[0] or "application/octet-stream", headers={"Cache-Control": "no-cache"})
+
+    @app.get("/health")
+    async def health() -> dict[str, Any]:
+        return {"ok": True, "version": __version__}
+
+    # -------------------------------------------------------------- me
+    @app.get("/api/me")
+    async def me(who: Viewer = Depends(viewer)) -> dict[str, Any]:
+        since = month_start()
+        return {
+            "id": who.id, "name": who.name, "role": who.role, "can_pay": who.role in settings.paid_roles,
+            "spent_month": store.spent(who.id, since), "budget_month": settings.user_monthly_budget,
+            "spent_total_month": store.spent(None, since) if who.admin else None, "budget_total_month": settings.monthly_budget if who.admin else None,
+            "version": __version__, "tts": board.tts.configured,
+        }
+
+    # --------------------------------------------------------- channels
+    @app.get("/api/channels")
+    async def channels(who: Viewer = Depends(viewer)) -> dict[str, Any]:
+        view = catalog.view()
+        for item in view["channels"]:
+            item["usable"] = bool(item["integrated"] and item["configured"] and (not item["paid"] or who.role in settings.paid_roles))
+        return view
+
+    @app.get("/api/spending")
+    async def spending(who: Viewer = Depends(viewer)) -> dict[str, Any]:
+        if not who.admin:
+            raise HTTPException(403, "没有权限")
+        return {"month": store.spending_by(month_start()), "all": store.spending_by(None)}
+
+    # ------------------------------------------------------------- jobs
+    @app.post("/api/jobs")
+    async def create_job(request: Request, who: Viewer = Depends(writer)) -> dict[str, Any]:
+        body = await request.json()
+        count = max(1, min(4, int(body.get("repeat") or 1)))
+        channels_wanted = body.get("channels") or [body.get("channel") or "auto"]
+        created = []
+        try:
+            for channel in channels_wanted[:4]:
+                for _ in range(count):
+                    job = runner.enqueue(
+                        owner=who.id, role=who.role, capability=str(body.get("capability") or ""), params=dict(body.get("params") or {}),
+                        inputs=list(body.get("inputs") or []), channel=channel, project_id=body.get("project_id"), shot_id=body.get("shot_id"),
+                    )
+                    created.append(job_view(job))
+        except JobError as exc:
+            if not created:
+                fail(exc)
+            return {"jobs": created, "warning": str(exc)}
+        return {"jobs": created}
+
+    @app.get("/api/jobs")
+    async def list_jobs(active: int = 0, project_id: str | None = None, limit: int = 60, who: Viewer = Depends(viewer)) -> dict[str, Any]:
+        jobs = store.list_jobs(who.scope(), status=JOB_ACTIVE if active else None, project_id=project_id, limit=min(limit, 300))
+        return {"jobs": [job_view(job) for job in jobs], "version": runner.events.version}
+
+    @app.get("/api/jobs/stream")
+    async def stream(request: Request, who: Viewer = Depends(viewer)) -> StreamingResponse:
+        async def events():
+            version = -1
+            last_sent = time.time() - 3600
+            while not await request.is_disconnected():
+                current = await run_in_threadpool(runner.events.wait, version, 15.0)
+                if current != version:
+                    changed = store.list_jobs(who.scope(), since=last_sent - 2, limit=100)
+                    last_sent = time.time()
+                    version = current
+                    yield f"event: jobs\ndata: {json.dumps({'version': current, 'jobs': [job_view(job) for job in changed]}, ensure_ascii=False)}\n\n"
+                else:
+                    yield ": keepalive\n\n"
+        return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+    @app.get("/api/jobs/{job_id}")
+    async def get_job(job_id: str, who: Viewer = Depends(viewer)) -> dict[str, Any]:
+        return job_view(own(store.get_job(job_id), who, "任务"))
+
+    @app.post("/api/jobs/{job_id}/cancel")
+    async def cancel_job(job_id: str, who: Viewer = Depends(writer)) -> dict[str, Any]:
+        own(store.get_job(job_id), who, "任务")
+        return job_view(runner.cancel(job_id))
+
+    @app.post("/api/jobs/{job_id}/retry")
+    async def retry_job(job_id: str, who: Viewer = Depends(writer)) -> dict[str, Any]:
+        own(store.get_job(job_id), who, "任务")
+        try:
+            return job_view(runner.retry(job_id, who.id, who.role))
+        except JobError as exc:
+            fail(exc)
+
+    # ----------------------------------------------------------- assets
+    @app.post("/api/assets")
+    async def upload(file: UploadFile = File(...), project_id: str | None = Form(None), label: str = Form(""), who: Viewer = Depends(writer)) -> dict[str, Any]:
+        name = Path(file.filename or "upload").name
+        ext = Path(name).suffix.lower()
+        if ext not in media.IMAGE_EXT and ext not in media.VIDEO_EXT and ext not in media.AUDIO_EXT:
+            raise HTTPException(400, "只支持图片、视频和音频文件")
+        if project_id:
+            project_of(project_id, who)
+        out_dir = settings.data_dir / who.id / datetime.now().strftime("%Y-%m") / "uploads"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        dest = out_dir / f"{int(time.time() * 1000)}{ext}"
+        size = 0
+        with open(dest, "wb") as fh:
+            while chunk := await file.read(1 << 20):
+                size += len(chunk)
+                if size > MAX_UPLOAD:
+                    fh.close()
+                    dest.unlink(missing_ok=True)
+                    raise HTTPException(413, "文件超过 200 MB")
+                fh.write(chunk)
+        if ext == ".webp":  # several providers reject webp; keep a png copy
+            png = dest.with_suffix(".png")
+            await run_in_threadpool(media.to_png, dest, png, settings.ffmpeg)
+            dest.unlink(missing_ok=True)
+            dest = png
+        asset = await run_in_threadpool(lambda: register_file(store, settings, dest, owner=who.id, project_id=project_id, label=label or name))
+        return asset_view(asset)
+
+    @app.get("/api/assets")
+    async def assets(kind: str | None = None, project_id: str | None = None, starred: int = 0, limit: int = 120, who: Viewer = Depends(viewer)) -> dict[str, Any]:
+        items = store.list_assets(who.scope(), kind=kind, project_id=project_id, starred=bool(starred), limit=min(limit, 500))
+        return {"assets": [asset_view(item) for item in items]}
+
+    @app.get("/api/assets/{asset_id}")
+    async def asset_detail(asset_id: str, who: Viewer = Depends(viewer)) -> dict[str, Any]:
+        asset = own(store.get_asset(asset_id), who, "素材")
+        item = asset_view(asset)
+        job = store.get_job(asset["job_id"]) if asset.get("job_id") else None
+        item["job"] = job_view(job) if job else None
+        item["inputs_assets"] = [asset_view(a) for a in (store.get_asset(i) for i in asset.get("inputs") or []) if a]
+        item["used_by"] = [job_view(j) for j in store.asset_uses(asset_id)]
+        return item
+
+    @app.patch("/api/assets/{asset_id}")
+    async def asset_update(asset_id: str, request: Request, who: Viewer = Depends(writer)) -> dict[str, Any]:
+        own(store.get_asset(asset_id), who, "素材")
+        body = await request.json()
+        values = {key: body[key] for key in ("label", "starred", "project_id") if key in body}
+        if "starred" in values:
+            values["starred"] = 1 if values["starred"] else 0
+        return asset_view(store.update_asset(asset_id, **values))
+
+    @app.delete("/api/assets/{asset_id}")
+    async def asset_delete(asset_id: str, who: Viewer = Depends(writer)) -> dict[str, Any]:
+        asset = own(store.get_asset(asset_id), who, "素材")
+        trash = settings.home / "trash" / asset["id"]
+        trash.mkdir(parents=True, exist_ok=True)
+        for rel in (asset.get("path"), asset.get("thumb")):
+            if rel and (settings.data_dir / rel).exists():
+                (settings.data_dir / rel).rename(trash / Path(rel).name)
+        store.delete_asset(asset_id)
+        return {"ok": True}
+
+    @app.post("/api/assets/{asset_id}/frame")
+    async def asset_frame(asset_id: str, request: Request, who: Viewer = Depends(writer)) -> dict[str, Any]:
+        """Grab the first or last frame of a clip as a new image asset."""
+        asset = own(store.get_asset(asset_id), who, "素材")
+        body = await request.json()
+        which = "first" if body.get("which") == "first" else "last"
+        src = settings.data_dir / asset["path"]
+        out = src.with_name(f"{src.stem}-{which}-frame.png")
+        grab = media.first_frame if which == "first" else media.last_frame
+        await run_in_threadpool(grab, src, out, settings.ffmpeg)
+        frame = await run_in_threadpool(lambda: register_file(store, settings, out, owner=asset["owner"], project_id=asset.get("project_id"), inputs=[asset_id], label=f"{'首' if which == 'first' else '尾'}帧 · {asset.get('label') or ''}"[:120]))
+        return asset_view(frame)
+
+    @app.get("/files/{asset_id}")
+    async def file(asset_id: str, who: Viewer = Depends(viewer)) -> FileResponse:
+        asset = own(store.get_asset(asset_id), who, "素材")
+        path = settings.data_dir / asset["path"]
+        if not path.exists():
+            raise HTTPException(404, "文件已不存在")
+        return FileResponse(path, media_type=asset["mime"], filename=path.name, content_disposition_type="inline")
+
+    @app.get("/files/{asset_id}/thumb")
+    async def thumb(asset_id: str, who: Viewer = Depends(viewer)) -> FileResponse:
+        asset = own(store.get_asset(asset_id), who, "素材")
+        if not asset.get("thumb"):
+            raise HTTPException(404)
+        return FileResponse(settings.data_dir / asset["thumb"], media_type="image/jpeg")
+
+    # --------------------------------------------------------- projects
+    @app.get("/api/projects")
+    async def projects(who: Viewer = Depends(viewer)) -> dict[str, Any]:
+        items = store.list_projects(who.scope())
+        for item in items:
+            shots = store.list_shots(item["id"])
+            item["shots"] = len(shots)
+            item["clips"] = sum(1 for shot in shots if shot.get("clip_asset"))
+            cover = next((shot.get("first_asset") or shot.get("clip_asset") for shot in shots if shot.get("first_asset") or shot.get("clip_asset")), None)
+            item["cover_url"] = f"/files/{cover}/thumb" if cover else None
+        return {"projects": items}
+
+    @app.post("/api/projects")
+    async def project_create(request: Request, who: Viewer = Depends(writer)) -> dict[str, Any]:
+        body = await request.json()
+        project = store.create_project(who.id, str(body.get("name") or "未命名项目")[:80], str(body.get("ratio") or "16:9"), str(body.get("style") or "")[:1000])
+        for index, prompt in enumerate(body.get("shots") or []):
+            store.add_shot(project["id"], prompt=str(prompt)[:2000])
+        return project
+
+    @app.get("/api/projects/{project_id}")
+    async def project_detail(project_id: str, who: Viewer = Depends(viewer)) -> dict[str, Any]:
+        project = project_of(project_id, who)
+        shots = store.list_shots(project_id)
+        for shot in shots:
+            for slot in ("first_asset", "last_asset", "clip_asset"):
+                asset = store.get_asset(shot[slot]) if shot.get(slot) else None
+                shot[slot.replace("_asset", "")] = asset_view(asset) if asset else None
+        jobs = store.list_jobs(None, project_id=project_id, limit=200)
+        finals = store.list_assets(None, kind="final", project_id=project_id, limit=20)
+        clips = store.list_assets(None, kind="video", project_id=project_id, limit=200)
+        return {**project, "shots": shots, "jobs": [job_view(job) for job in jobs], "finals": [asset_view(a) for a in finals], "clips": [asset_view(a) for a in clips], "chain": board.chain_state(project_id)}
+
+    @app.patch("/api/projects/{project_id}")
+    async def project_update(project_id: str, request: Request, who: Viewer = Depends(writer)) -> dict[str, Any]:
+        project_of(project_id, who)
+        body = await request.json()
+        return store.update_project(project_id, **{key: body[key] for key in ("name", "ratio", "style", "settings") if key in body})
+
+    @app.delete("/api/projects/{project_id}")
+    async def project_delete(project_id: str, who: Viewer = Depends(writer)) -> dict[str, Any]:
+        project_of(project_id, who)
+        store.delete_project(project_id)
+        return {"ok": True}
+
+    @app.post("/api/projects/{project_id}/shots")
+    async def shot_add(project_id: str, request: Request, who: Viewer = Depends(writer)) -> dict[str, Any]:
+        project_of(project_id, who)
+        body = await request.json()
+        return store.add_shot(project_id, prompt=str(body.get("prompt") or "")[:2000], duration=float(body.get("duration") or 5), narration=str(body.get("narration") or "")[:1000], position=body.get("position"))
+
+    @app.patch("/api/shots/{shot_id}")
+    async def shot_update(shot_id: str, request: Request, who: Viewer = Depends(writer)) -> dict[str, Any]:
+        shot = store.get_shot(shot_id)
+        if shot is None:
+            raise HTTPException(404, "镜头不存在")
+        project_of(shot["project_id"], who)
+        body = await request.json()
+        values = {key: body[key] for key in ("prompt", "narration", "duration", "first_asset", "last_asset", "clip_asset", "link_next") if key in body}
+        for slot in ("first_asset", "last_asset", "clip_asset"):
+            if values.get(slot):
+                own(store.get_asset(values[slot]), who, "素材")
+        if "link_next" in values:
+            values["link_next"] = 1 if values["link_next"] else 0
+        return store.update_shot(shot_id, **values)
+
+    @app.delete("/api/shots/{shot_id}")
+    async def shot_delete(shot_id: str, who: Viewer = Depends(writer)) -> dict[str, Any]:
+        shot = store.get_shot(shot_id)
+        if shot is None:
+            raise HTTPException(404, "镜头不存在")
+        project_of(shot["project_id"], who)
+        store.delete_shot(shot_id)
+        return {"ok": True}
+
+    @app.post("/api/projects/{project_id}/order")
+    async def shot_order(project_id: str, request: Request, who: Viewer = Depends(writer)) -> dict[str, Any]:
+        project_of(project_id, who)
+        body = await request.json()
+        store.reorder_shots(project_id, [str(item) for item in body.get("order") or []])
+        return {"ok": True}
+
+    @app.post("/api/projects/{project_id}/generate")
+    async def project_generate(project_id: str, request: Request, who: Viewer = Depends(writer)) -> dict[str, Any]:
+        project_of(project_id, who)
+        body = await request.json()
+        try:
+            jobs = board.generate(project_id, owner=who.id, role=who.role, channel=body.get("channel"), mode=body.get("mode") or "keyframes", only=body.get("only"), params=body.get("params"), redo=bool(body.get("redo")))
+        except JobError as exc:
+            fail(exc)
+        return {"jobs": [job_view(job) for job in jobs]}
+
+    @app.post("/api/projects/{project_id}/compose")
+    async def project_compose(project_id: str, request: Request, who: Viewer = Depends(writer)) -> dict[str, Any]:
+        project_of(project_id, who)
+        body = await request.json()
+        try:
+            job = board.compose(project_id, owner=who.id, transition=body.get("transition") or "fade", narration=bool(body.get("narration", True)), subtitles=bool(body.get("subtitles", True)), voice=body.get("voice"), music_asset=body.get("music_asset"))
+        except JobError as exc:
+            fail(exc)
+        return job_view(job)
+
+    @app.get("/api/voices")
+    async def voices(who: Viewer = Depends(viewer)) -> dict[str, Any]:
+        if not board.tts.configured:
+            return {"configured": False, "voices": []}
+        try:
+            return {"configured": True, "voices": await run_in_threadpool(board.tts.voices)}
+        except Exception as exc:
+            return {"configured": True, "voices": [], "error": str(exc)}
+
+    @app.exception_handler(JobError)
+    async def _job_error(request: Request, exc: JobError) -> JSONResponse:
+        return JSONResponse({"detail": str(exc)}, status_code=exc.status)
+
+    return app
+
+
+def app_factory() -> FastAPI:  # uvicorn --factory entry
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    return create_app()

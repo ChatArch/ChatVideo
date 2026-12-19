@@ -1,6 +1,6 @@
 # ChatVideo Documentation
 
-ChatVideo is ChatArch's video workflow CLI/API package. The current focus is turning practical image-to-video workflows into reusable command designs: ordered keyframes, especially a three-image storyboard, become adjacent first/last-frame segments that are reviewed, assembled, and delivered as one video.
+ChatVideo is ChatArch's image and video generation workbench: one entry point to Kling, Volcengine Ark (Seedance / Seedream), Alibaba Cloud DashScope (Wan / Qwen-Image), MiniMax Hailuo and local GPU models. It turns ordered keyframes into a storyboard and composes one narrated, subtitled video. Hosted instance: <https://video.public.wzhecnu.cn>.
 
 Site entry: <https://arch.gh.wzhecnu.cn/ChatVideo/>
 
@@ -8,49 +8,79 @@ Site entry: <https://arch.gh.wzhecnu.cn/ChatVideo/>
 
 <div class="grid cards" markdown>
 
--   **See Implemented Commands**
+-   **See The Commands**
 
-    Start with the implemented `chatvideo` command tree to confirm that the CLI currently keeps only real tool entry points.
+    `serve`, `channels`, `image gen`, `video gen`, `job`, `concat`, `worker`.
 
     [Open the CLI tree](cli-tree.md)
 
--   **Understand The Image-To-Video Model**
+-   **Understand The Storyboard**
 
-    Three ordered keyframes become adjacent first/last-frame segments and then one final video.
+    Three ordered keyframes become adjacent first/last-frame segments and then one video.
 
     [Open the workflow blueprint](workflow-blueprint.md#chatvideo-generate-image)
 
--   **Plan First/Last-Frame Segments**
+-   **First/Last-Frame Segments**
 
-    Use this when the provider accepts a first frame plus a last frame to generate one video segment.
+    Keyframe mode and relay mode.
 
-    [Open the segment blueprint](workflow-blueprint.md#chatvideo-generate-frames)
+    [Open the frame blueprint](workflow-blueprint.md#chatvideo-generate-frames)
 
--   **Separate Review From Final**
+-   **Implemented vs Planned**
 
-    Temporary review artifacts stay separate from durable final delivery and reusable docs.
+    What exists today and what is still planned.
 
-    [Open the handoff boundary](workflow-blueprint.md#review-to-final)
+    [Open the delivery boundary](workflow-blueprint.md#review-to-final)
 
 </div>
 
-## Reading Map
-
-| Question | Page |
-| --- | --- |
-| What is actually implemented? | [CLI Tree](cli-tree.md) |
-| How do three keyframes become one video? | [Workflow Blueprint](workflow-blueprint.md#chatvideo-generate-frames) |
-| How is ordered image input recorded? | [Workflow Blueprint](workflow-blueprint.md#chatvideo-generate-image) |
-| How are text-to-video and editing capabilities planned? | [Workflow Blueprint](workflow-blueprint.md) |
-| Which capabilities are still planned? | [CLI Tree: Planned Boundaries](cli-tree.md#planned-boundaries) |
-
-## Quick Commands
+## Quick Start
 
 ```bash
-chatvideo --help
-chatvideo --version
+pip install -e ".[web]"      # web app and cloud channels
+pip install -e ".[worker]"   # additionally on a GPU host, for local models
+chatvideo channels           # channel states
+chatvideo serve              # start the web app, default 127.0.0.1:18095
+chatvideo worker serve --models wan2.2-ti2v-5b   # on a GPU host: local model service
+```
+
+Command trees:
+
+```bash
 chatvideo --tree
 chatvideo --tree-brief
 ```
 
-The current CLI keeps only real tool entry points. The shared ChatStyle runtime generates both full and brief trees from the Click registry. Workflow planning belongs in the [workflow blueprint](workflow-blueprint.md), not in a `chatvideo` subcommand.
+## Channel States
+
+| State | Meaning |
+| --- | --- |
+| Available (可用) | The latest real call succeeded. |
+| Unverified (未验证) | Configured, but no recent successful call. |
+| Failed (失败) | The latest call failed; it reverts to unverified shortly. |
+| Unconfigured (未配置) | The provider's key or endpoint is missing. |
+| Reserved (预留) | Registered but not integrated (for example Gemini); never routed to. |
+
+`--channel auto` routes cloud APIs first, then local GPU workers, then the free demo channels.
+
+## Configuration
+
+Configuration is managed by ChatEnv (config name `chatvideo`); the service reads the same variables from its environment. Secrets live only in the env file.
+
+| Variable | Purpose |
+| --- | --- |
+| `CHATVIDEO_HOME`, `CHATVIDEO_PUBLIC_ORIGIN`, `CHATVIDEO_LOGIN_INSTANCE` | Data directory, origin trusted by ChatLogin, managed-users instance name. |
+| `CHATVIDEO_ARK_API_KEY`, `CHATVIDEO_DASHSCOPE_API_KEY`, `CHATVIDEO_MINIMAX_API_KEY`, `CHATVIDEO_GEMINI_API_KEY` | Provider keys; each has a matching `_API_BASE` (except Gemini). |
+| `CHATVIDEO_KLING_ACCESS_KEY`, `CHATVIDEO_KLING_SECRET_KEY`, `CHATVIDEO_KLING_API_BASE` | Kling. |
+| `CHATVIDEO_LOCAL_WORKERS` | Local workers (JSON: `[{id,label,url,token}]`). |
+| `CHATVIDEO_CHATVOICE_URL`, `CHATVIDEO_CHATVOICE_API_KEY` | Narration. |
+| `CHATVIDEO_MONTHLY_BUDGET`, `CHATVIDEO_USER_MONTHLY_BUDGET`, `CHATVIDEO_PAID_ROLES` | Monthly caps (CNY) and roles allowed to start paid jobs. |
+| `CHATVIDEO_DEMO_CHANNELS`, `CHATVIDEO_FFMPEG` | Enable demo channels; ffmpeg binary. |
+
+## Reading Path
+
+| What to confirm | Page |
+| --- | --- |
+| The real command surface | [CLI tree](cli-tree.md) |
+| How three keyframes become one video | [Workflow blueprint](workflow-blueprint.md#chatvideo-generate-frames) |
+| What is implemented and what is planned | [Workflow blueprint](workflow-blueprint.md#implemented-vs-planned) |

@@ -1,11 +1,9 @@
 # ChatVideo CLI 树
 
-这页只列当前已经实现的命令入口。ChatVideo 使用共享的 `chatstyle.add_tree_option()` 从真实 Click 注册面生成命令树；图片到视频、首尾帧、review/final 等内容目前是[工作流蓝图](workflow-blueprint.md)，不是 CLI。
+这页列出当前已实现的命令。ChatVideo 使用共享的 `chatstyle.add_tree_option()` 从真实 Click 注册面生成命令树。
 
 - `chatvideo --tree` 显示参数签名，适合接口审查。
 - `chatvideo --tree-brief` 保留相同节点和说明，但省略参数签名。
-
-当前 CLI 是 root-only，没有业务命令参数，因此完整和简洁视图相同。
 
 ## 完整命令树
 
@@ -14,7 +12,20 @@ chatvideo
 ├── --help  # Show this message and exit.
 ├── --version  # Show the version and exit.
 ├── --tree  # Print the registered CLI tree and exit.
-└── --tree-brief  # Print the registered CLI tree without parameter signatures and exit.
+├── --tree-brief  # Print the registered CLI tree without parameter signatures and exit.
+├── channels [--capability CAPABILITY] [--json]  # List channels: configured, reserved, price notes.
+├── concat <CLIPS...> [--out OUT] [--ratio RATIO] [--transition TRANSITION]  # Join local clips into one mp4 (normalised size, fps and audio).
+├── image  # Image generation.
+│   └── gen <PROMPT> [--edit EDIT-SRC] [--channel CHANNEL] [--param PARAM] [--owner OWNER] [--no-wait] [--out OUT]  # Text-to-image, or image editing with --edit.
+├── job  # Inspect jobs.
+│   ├── list [--limit LIMIT]  # Recent jobs.
+│   └── show <JOB-ID>  # One job with its outputs.
+├── serve [--host HOST] [--port PORT]  # Run the web app (ChatLogin accounts, jobs, storyboard).
+├── video  # Video generation.
+│   └── gen [PROMPT] [--first FIRST] [--last LAST] [--ref REFS] [--channel CHANNEL] [--param PARAM] [--owner OWNER] [--no-wait] [--out OUT]  # Text, first-frame, first+last-frame or reference video.
+└── worker  # Local GPU worker (runs on a GPU host, serves open-weight models).
+    ├── pull <MODEL> [--endpoint ENDPOINT]  # Download a worker model's weights with curl (works through a mirror).
+    └── serve [--host HOST] [--port PORT] [--models MODELS] [--device DEVICE] [--offload] [--low-vram]  # Serve open-weight models over HTTP for the local channel.
 ```
 
 ## 简洁命令树
@@ -24,50 +35,38 @@ chatvideo
 ├── --help  # Show this message and exit.
 ├── --version  # Show the version and exit.
 ├── --tree  # Print the registered CLI tree and exit.
-└── --tree-brief  # Print the registered CLI tree without parameter signatures and exit.
+├── --tree-brief  # Print the registered CLI tree without parameter signatures and exit.
+├── channels  # List channels: configured, reserved, price notes.
+├── concat  # Join local clips into one mp4 (normalised size, fps and audio).
+├── image  # Image generation.
+│   └── gen  # Text-to-image, or image editing with --edit.
+├── job  # Inspect jobs.
+│   ├── list  # Recent jobs.
+│   └── show  # One job with its outputs.
+├── serve  # Run the web app (ChatLogin accounts, jobs, storyboard).
+├── video  # Video generation.
+│   └── gen  # Text, first-frame, first+last-frame or reference video.
+└── worker  # Local GPU worker (runs on a GPU host, serves open-weight models).
+    ├── pull  # Download a worker model's weights with curl (works through a mirror).
+    └── serve  # Serve open-weight models over HTTP for the local channel.
 ```
 
-## 当前能力
+## 命令说明
 
-<div class="grid cards" markdown>
+| 命令 | 作用 |
+| --- | --- |
+| `serve` | 启动网站（ChatLogin 账号、任务、故事板），默认 `127.0.0.1:18095`。 |
+| `channels` | 列出通道及其状态、价格说明；`--capability` 按能力筛选，`--json` 输出 JSON。 |
+| `image gen` | 文生图；加 `--edit` 传入原图则为改图。 |
+| `video gen` | 文生视频；`--first` 为图生视频，`--first` + `--last` 为首尾帧，`--ref` 可重复，为参考图生视频。 |
+| `job list` / `job show` | 查看最近任务与单个任务的输出。 |
+| `concat` | 把本地多个片段拼成一个 mp4，统一尺寸、帧率和音频，可选淡入淡出转场。 |
+| `worker serve` | 在 GPU 主机上启动本地模型服务。 |
+| `worker pull` | 下载本地模型权重，可指定镜像端点。 |
 
--   **帮助入口**
-
-    `chatvideo --help` 用来确认当前命令面。现在没有视频操作子命令。
-
--   **版本入口**
-
-    `chatvideo --version` 用来确认安装的 ChatVideo 包版本。
-
--   **完整 CLI 树**
-
-    `chatvideo --tree` 从真实 Click 注册面生成带参数签名的命令树。
-
--   **简洁 CLI 树**
-
-    `chatvideo --tree-brief` 生成相同节点，但省略业务命令参数签名。
-
--   **无设计命令**
-
-    工作流蓝图是文档内容，不是工具行为；因此没有 `chatvideo design`。
-
-</div>
-
-## 规划边界 { #planned-boundaries }
-
-以下能力只在文档蓝图中描述，当前还不是可执行子命令：
-
-| 规划能力 | 当前状态 | 说明 |
-| --- | --- | --- |
-| `edit` | 规划中 | 未来负责已有视频的剪辑、拼接和转场。 |
-| `generate text` | 规划中 | 未来负责文生视频 provider 任务。 |
-| `generate image` | 规划中 | 未来负责有序关键图到视频的任务入口。 |
-| `generate frames` | 规划中 | 未来负责相邻首尾帧片段生成。 |
-| `review` | 规划中 | 未来负责临时 review 产物发布。 |
-| `final` | 规划中 | 未来负责最终产物验证和交付。 |
+生成命令共用的选项：`--channel`（通道 id 或 `auto`）、`--param key=value`（比例、时长、分辨率等）、`--owner`、`--no-wait`（只入队，由运行中的网站执行）、`--out`（把结果复制到指定位置）。输入图可以是素材 id 或本地文件路径。
 
 ## 更新规则
 
-- 只有真正执行视频工作流的功能，才应该进入 CLI。
-- Markdown 设计说明留在 docs，不包装成 CLI 命令。
-- 新增可执行命令时，先让 `chatvideo --tree` / `chatvideo --tree-brief` 反映真实注册面，再同步这页、测试和更深的使用文档。
+- 新增命令时，先让 `chatvideo --tree` / `chatvideo --tree-brief` 反映真实注册面，再同步这页、README 和测试。
+- 上面两个代码块必须与 `render_click_tree(main, root_name="chatvideo")` 及其 `brief=True` 版本逐字一致，由测试检查。

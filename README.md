@@ -2,50 +2,97 @@
 
 [英文版](README.en.md) | [简体中文](README.md)
 
-ChatArch 视频工作流工具包。
+ChatArch 的图片与视频生成工作台：一个入口调用多家云端模型和本地 GPU 模型，把关键图串成故事板，合成一部带旁白和字幕的视频。
+
+## 功能
+
+- 能力：文生图、改图、文生视频、图生视频、首尾帧视频、参考图生视频。
+- 云端通道：可灵（Kling）、火山方舟（Seedance / Seedream）、阿里云百炼（万相 / 千问图像）、MiniMax 海螺；Gemini 已登记，尚未接入。
+- 本地通道：GPU 主机上用 diffusers 运行 Wan 2.1 / 2.2 与 Qwen-Image 系列。
+- 演示通道：免费的 ffmpeg 占位通道，只用于测试和预览。
+- 网站（`chatvideo serve`）：首页、图片、视频、故事板、素材库、模型通道；任务面板通过 SSE 实时更新；按月预算、付费角色限制；账号由 ChatLogin 管理。
+- 故事板：镜头用首尾帧相连，两种出片方式——关键帧模式（各镜头独立生成，相邻镜头共用边界帧）和接力模式（上一段的尾帧作为下一段的首帧）；合成时支持淡入淡出、ChatVoice 旁白、字幕和背景音乐。
+- CLI：生成、查看任务、拼接片段、启动网站和 GPU worker。
 
 ## 快速开始
 
 ```bash
-pip install -e ".[dev]"
+pip install -e ".[web]"      # 网站与云端通道
+pip install -e ".[worker]"   # 在 GPU 主机上再装，用于本地模型
 chatvideo --help
-chatvideo --version
 chatvideo --tree
 chatvideo --tree-brief
-python -m pytest -q
-python -m build
-python -m twine check dist/*
-python -m pip install -e ".[docs]"
-mkdocs build --strict
 ```
 
-文档站：<https://arch.gh.wzhecnu.cn/ChatVideo/>
+先配置通道，再查看状态：
 
-## 文档中的工作流蓝图
+```bash
+chatvideo channels
+chatvideo image gen "一只在雨中奔跑的橘猫" --out cat.png
+chatvideo video gen "镜头缓慢推近" --first cat.png --out clip.mp4
+chatvideo serve --port 18095
+```
 
-当前包先用文档沉淀 provider-neutral 的图片到视频工作流蓝图，避免把具体项目素材、内部路径、任务 ID、分享链接或密钥写进可复用说明。当前重点不是视频聊天，也不是只做已有视频剪辑，而是面向图生视频模型：给定有序关键图，尤其三张图的故事板，通过相邻首尾帧约束生成片段，再合成为一个视频。完整说明见 `docs/workflow-blueprint.md`。
+线上实例：<https://video.public.wzhecnu.cn>。文档站：<https://arch.gh.wzhecnu.cn/ChatVideo/>
 
-这些工作流现在是文档蓝图，不是已实现 CLI 命令：
+## 通道状态
 
-- `edit`：已有视频的拼接、裁剪、转场和终版组装。
-- `generate text`：文生视频任务提交、轮询、下载和安全摘要。
-- `generate image`：按有序关键图生成视频，典型三图故事板会拆成相邻首尾帧片段。
-- `generate frames`：首尾帧约束的单段生成，例如第 1 张到第 2 张、第 2 张到第 3 张。
-- `review` / `final`：临时 review 与最终交付分离。
+| 状态 | 含义 |
+| --- | --- |
+| 可用 | 最近一次真实调用成功。 |
+| 未验证 | 已配置，但近期没有成功调用的记录。 |
+| 失败 | 最近一次调用失败；自动路由把它排到后面，片刻后恢复为“未验证”。 |
+| 未配置 | 缺少该服务商的密钥或地址。 |
+| 预留 | 已登记但尚未接入的模型，不参与路由。 |
 
-当前 CLI 只保留真实工具入口：`chatvideo --help`、`chatvideo --version`、`chatvideo --tree` 和 `chatvideo --tree-brief`。完整和简洁树都由真实 Click 注册面生成；等某个视频操作真的实现后，再把它加入 CLI。
+`--channel auto` 的路由顺序：云端接口、本地 GPU、演示通道。
+
+## 本地 GPU worker
+
+```bash
+chatvideo worker pull wan2.2-ti2v-5b          # 下载权重，可用 --endpoint 指定镜像
+chatvideo worker serve --models wan2.2-ti2v-5b --device cuda:0
+```
+
+显存紧张时加 `--offload` 或 `--low-vram`。把 worker 的地址写入 `CHATVIDEO_LOCAL_WORKERS`，网站即会出现本地通道。
+
+## 配置
+
+配置通过 ChatEnv 管理（配置名 `chatvideo`），服务也读取同名环境变量。密钥只放在环境文件里，不写进文档或代码库。
+
+| 变量 | 用途 |
+| --- | --- |
+| `CHATVIDEO_HOME` | 数据库与媒体的根目录。 |
+| `CHATVIDEO_PUBLIC_ORIGIN` | ChatLogin 信任的浏览器来源。 |
+| `CHATVIDEO_LOGIN_INSTANCE` | ChatLogin 托管用户实例名。 |
+| `CHATVIDEO_ARK_API_KEY` / `_API_BASE` | 火山方舟。 |
+| `CHATVIDEO_DASHSCOPE_API_KEY` / `_API_BASE` | 阿里云百炼。 |
+| `CHATVIDEO_KLING_ACCESS_KEY` / `_SECRET_KEY` / `_API_BASE` | 可灵。 |
+| `CHATVIDEO_MINIMAX_API_KEY` / `_API_BASE` | MiniMax。 |
+| `CHATVIDEO_GEMINI_API_KEY` | Gemini（预留）。 |
+| `CHATVIDEO_LOCAL_WORKERS` | 本地 worker 列表，JSON：`[{id,label,url,token}]`。 |
+| `CHATVIDEO_CHATVOICE_URL` / `_API_KEY` | 旁白配音（ChatVoice）。 |
+| `CHATVIDEO_MONTHLY_BUDGET` / `CHATVIDEO_USER_MONTHLY_BUDGET` | 全站和单用户的月预算（元）。 |
+| `CHATVIDEO_PAID_ROLES` | 可发起付费任务的角色。 |
+| `CHATVIDEO_DEMO_CHANNELS` | 设为 `1` 启用演示通道。 |
+| `CHATVIDEO_FFMPEG` | 指定 ffmpeg；默认用内置静态版本，再找 PATH。 |
+
+worker 进程另读 `CHATVIDEO_WORKER_TOKEN`（访问令牌）、`CHATVIDEO_WORKER_DIR`（工作目录）；下载权重时读 `CHATVIDEO_MODELS_DIR`、`CHATVIDEO_HF_ENDPOINT`。
+
+## 工作流蓝图
+
+故事板的首尾帧链和合成已经实现；提交 review 链接、final 交付等仍在规划中。完整说明见 `docs/workflow-blueprint.md`。
 
 ## CLI 规范
 
-ChatVideo 使用 `chatstyle>=0.2.0,<0.3.0` 的共享 `add_tree_option()` 生成 `--tree` / `--tree-brief`，不维护包内 tree renderer。新增可执行命令时，应先更新真实 Click 注册面，再同步 README、MkDocs CLI 树和测试。当前没有 env/profile/config 行为，因此不引入 ChatEnv；需要 provider/profile 配置时再使用 typed provider registration 和 ChatEnv 管理的 storage 路径。
+ChatVideo 使用 `chatstyle>=0.2.0,<0.3.0` 的共享 `add_tree_option()` 生成 `--tree` / `--tree-brief`，不维护包内 tree renderer。新增可执行命令时，先更新真实 Click 注册面，再同步 README、MkDocs CLI 树和测试。
 
 ## 目录结构
 
-- `src/`：包源码
-- `tests/code-tests/`：代码测试和历史测试迁移
-- `tests/cli-tests/`：真实 CLI 测试，doc-first
-- `tests/mock-cli-tests/`：mock/fake CLI 测试，doc-first
+- `src/chatvideo/`：包源码（`cli.py`、`catalog.py`、`models.py`、`jobs.py`、`storyboard.py`、`providers/`、`web/`、`worker/`）
+- `tests/`：测试
+- `docs/`：MkDocs 文档
 
 ## 开发说明
 
-扩展脚手架前，先阅读 `DEVELOP.md` 和 `AGENTS.md`。
+扩展前，先阅读 `DEVELOP.md` 和 `AGENTS.md`。

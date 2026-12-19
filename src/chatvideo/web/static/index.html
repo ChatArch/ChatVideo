@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>ChatVideo · 图像与视频生成</title>
+  <link rel="icon" href="data:," />
+  <script>
+    try { const t = localStorage.getItem('chatvideo.theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (_) {}
+  </script>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand"><span class="logo">▶</span> ChatVideo</div>
+      <nav id="nav">
+        <a href="#/" data-view="home">首页</a>
+        <a href="#/image" data-view="image">图片</a>
+        <a href="#/video" data-view="video">视频</a>
+        <a href="#/projects" data-view="projects">故事板</a>
+        <a href="#/library" data-view="library">素材库</a>
+        <a href="#/channels" data-view="channels">模型通道</a>
+      </nav>
+      <div class="sidebar-foot">
+        <div id="me" class="me"></div>
+        <div class="foot-links">
+          <a href="/auth/profile">账号</a>
+          <a href="/auth/users" id="users-link" hidden>用户</a>
+          <button id="theme" class="link">主题</button>
+          <button id="logout" class="link">退出</button>
+        </div>
+      </div>
+    </aside>
+    <main id="view" class="view"></main>
+  </div>
+
+  <section id="dock" class="dock" hidden>
+    <header><span>任务</span><span id="dock-count" class="pill"></span><button id="dock-toggle" class="link">收起</button></header>
+    <div id="dock-list"></div>
+  </section>
+
+  <div id="modal" class="modal" hidden>
+    <div class="modal-card">
+      <header><h3 id="modal-title"></h3><button class="link" data-close>关闭</button></header>
+      <div id="modal-body"></div>
+    </div>
+  </div>
+  <div id="toast" class="toast" hidden></div>
+  <script type="module" src="/static/app.js"></script>
+</body>
+</html>
