@@ -107,6 +107,7 @@ const paths = {
   external: 'M14 4h6v6M20 4L9 15M11 4H4v16h16v-7',
   copy: 'M8 8h12v12H8zM4 16V4h12',
   magic: 'M3 18l13-13 3 3L6 21zM12 9l3 3M5 3v6M2 6h6M18 14v6M15 17h6',
+  review: 'M4 4h16q2 0 2 2v10q0 2-2 2H10l-5 4v-4H4q-2 0-2-2V6q0-2 2-2z M10 8l5 3-5 3z',
   full: 'M9 4H4v5M15 4h5v5M20 15v5h-5M9 20H4v-5',
 };
 function icon(name) {
@@ -185,6 +186,10 @@ function showAsset(asset) {
     .catch((e) => toast(e.message));
 }
 
+function reviewLink(a) {
+  return h('a', { class: 'btn sm review-link', href: '#/review/' + a.id }, icon('review'), '审片');
+}
+
 function assetActions(asset, done) {
   const acts = h('div', { class: 'acts row' });
   acts.append(h('a', { class: 'btn sm', href: asset.url, download: '' }, '下载'));
@@ -219,6 +224,7 @@ function assetActions(asset, done) {
     if (state.img) acts.append(external(state.img, '打开 ChatImg'));
   }
   if (['video', 'final'].includes(asset.kind)) {
+    acts.prepend(reviewLink(asset));
     acts.append(
       h(
         'button',
@@ -637,7 +643,8 @@ function assetTile(a) {
         { class: 'row' },
         pill(a.kind === 'final' ? '成片' : a.kind === 'image' ? '图片' : a.kind === 'video' ? '视频' : a.kind),
         a.duration ? h('span', {}, `${a.duration}s`) : null,
-        a.width ? h('span', {}, `${a.width}×${a.height}`) : null
+        a.width ? h('span', {}, `${a.width}×${a.height}`) : null,
+        ['video', 'final'].includes(a.kind) ? reviewLink(a) : null
       )
     )
   );
@@ -1531,6 +1538,7 @@ function renderProject(p, reload, prefs) {
                 { class: 'row small muted' },
                 when(f.created_at),
                 f.duration ? `${f.duration}s` : '',
+                reviewLink(f),
                 h('a', { class: 'btn sm', href: f.url, download: '' }, '下载')
               )
             )
@@ -1720,10 +1728,16 @@ routes.channels = async () => {
 };
 
 // --------------------------------------------------------------- router
-const sections = { video: '视频创作', project: '故事板', projects: '故事板', library: '素材库', channels: '模型通道', jobs: '任务记录' };
+routes.review = async (id) => {
+  const { reviewPage } = await import('./review.js');
+  return reviewPage(id, { h, api, toast, icon, report });
+};
+const sections = { review: '视频审片', video: '视频创作', project: '故事板', projects: '故事板', library: '素材库', channels: '模型通道', jobs: '任务记录' };
 let routeId = 0;
 async function route() {
   const current = ++routeId;
+  view.firstElementChild?.dispose?.();
+  html.classList.remove('reviewing');
   const [name, arg] = location.hash.replace(/^#\/?/, '').split('/');
   const key = routes[name] ? name : 'video';
   const label = sections[key];
@@ -1740,8 +1754,13 @@ async function route() {
   view.replaceChildren(h('div', { class: 'muted' }, '加载中…'));
   try {
     const root = await routes[key](arg);
-    if (current !== routeId) return;
+    if (current !== routeId) {
+      root.dispose?.();
+      return;
+    }
+    html.classList.toggle('reviewing', root.classList.contains('rv'));
     view.replaceChildren(root);
+    root.mounted?.();
     renderRecent();
   } catch (e) {
     if (current === routeId) problem(e);
@@ -1815,7 +1834,7 @@ function refreshBudget() {
 async function boot() {
   const session = await fetch('/auth/session', { credentials: 'same-origin' }).then((r) => r.json());
   if (!session.authenticated) {
-    location.href = '/auth/?next=/';
+    location.href = '/auth/?next=' + encodeURIComponent(location.pathname + location.search + location.hash);
     return;
   }
   state.csrf = session.csrf_token;
@@ -1848,6 +1867,8 @@ async function boot() {
     state.draft = null;
     goVideo({ new: true });
   };
+  const deep = location.pathname.match(/^\/review\/([\w-]+)$/);
+  if (deep) history.replaceState(null, '', '/' + location.search + (location.hash || '#/review/' + deep[1]));
   const recent = await api('/api/jobs?limit=80');
   ingest(recent.jobs);
   connectStream();
