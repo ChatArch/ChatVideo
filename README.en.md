@@ -28,6 +28,12 @@ Generate or edit stills separately with [ChatImg](https://github.com/ChatArch/Ch
 - For personal paid credits, install the official `@klingai/cli-cn` or `@klingai/cli-global`, then run `kling login`, `chatvideo kling account` and `chatvideo kling models`. `chatvideo kling gen "slow dolly in"` previews a local command. Adding `--submit` spends personal paid credits outside server budgets. Gift credits may have different eligibility.
 - The server uses a separately billed developer API. Select `kling:kling-4.5-preview` (subject to access), `kling:kling-4.0` or `kling:kling-4.0-flash` with `video gen --channel`. For Bailian text-to-video, configure `CHATVIDEO_DASHSCOPE_API_KEY` and select `dashscope:kling/kling-v4-video-generation`. This route requires explicit selection. Quotes are estimates. The provider determines final charges.
 
+### Developer API resource packages
+
+Run `chatvideo kling usage` to read developer API resource packages. Use `chatvideo kling account` for personal credits. The usage command sends one authenticated GET to [Kling Account Usage](https://kling.ai/document-api/apiReference/accountInfoInquiry), using the configured Beijing or Singapore API endpoint. It does not open a local job store or submit any jobs. No developer key returns `status=not_configured` with `packages=null` and a nonzero exit code.
+
+The default is the last 30 days. To select a window, pass both `--start-ms` and `--end-ms` as Unix milliseconds. JSON includes each package's `remaining_quantity`, status, timing, tier and any recognized model names. An empty list means no packages were returned in the window. Do not add unrelated packages or treat the result as spendable credit. The service reports a 12-hour delay and a maximum of one request per second.
+
 ### Collect Kling videos in batches
 
 Sign in with the official local Kling CLI and keep the `generationId` returned by each generation. This command calls only `kling query_tasks`. It does not submit, upscale or regenerate tasks, and needs no developer API key. Website filenames and ChatVideo job IDs cannot replace generation IDs.

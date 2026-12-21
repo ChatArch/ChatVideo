@@ -6,6 +6,9 @@ key. Legacy AK/SK tokens only work with the older model_name endpoints.
 
 from __future__ import annotations
 
+import math
+import re
+from http.client import HTTPException
 from urllib.parse import urlencode
 
 from chatvideo.catalog import REQUIRED_INPUTS
@@ -13,6 +16,35 @@ from chatvideo.models import kling_specs
 from chatvideo.providers.base import JobContext, Output, Provider, ProviderError, Result, http_json
 
 _SPECS = {spec.model: spec for spec in kling_specs()}
+
+
+def _package(item: dict) -> dict:
+    if not isinstance(item, dict):
+        raise ValueError
+    remaining = item.get("remaining_quantity")
+    total = item.get("total_quantity")
+    for value in ([remaining, total] if total is not None else [remaining]):
+        if type(value) not in (int, float) or not math.isfinite(value):
+            raise ValueError
+    times = {k: item.get(k) for k in ("purchase_time", "effective_time", "invalid_time")}
+    if any(v is not None and type(v) is not int for v in times.values()):
+        raise ValueError
+
+    # Free-form package names, IDs and provider messages do not belong in logs.
+    def known(field, choices):
+        value = item.get(field)
+        return value if value in choices else None
+
+    description = item.get("resource_pack_applicable_models")
+    models = re.findall(r"\bKling[ -]?\d+(?:\.\d+)?(?:[ -](?:Flash|Omni|Preview))?\b",
+                        description, flags=re.I | re.ASCII) if isinstance(description, str) else []
+    return dict(
+        remaining_quantity=remaining, total_quantity=total, **times,
+        status=known("status", ("toBeOnline", "online", "expired", "runOut")),
+        resource_pack_type=known("resource_pack_type", ("decreasing_total", "constant_period")),
+        resource_pack_tier=known("resource_pack_tier", ("flagship", "general", "professional", "basic")),
+        applicable_models=list(dict.fromkeys(models)),
+    )
 
 
 class KlingProvider(Provider):
@@ -103,6 +135,37 @@ class KlingProvider(Provider):
             model = "kling-3.0-omni" if ctx.model == "kling-3.0" else ctx.model
             return f"/omni-video/{model}", body
         return f"/image-to-video/{ctx.model}", body
+
+    def usage(self, start: int, end: int) -> dict:
+        """Fetch only the public-schema fields of a developer package, never a CLI account."""
+        report = dict(source="kling_developer_api", configured=self.configured(), start_time=start,
+                      end_time=end, delay_hours=12, packages=None)
+        if not report["configured"]:
+            return dict(report, status="not_configured")
+        base = self.settings.kling_base.rstrip("/")
+        if base not in {"https://api-beijing.klingai.com", "https://api-singapore.klingai.com"}:
+            return dict(report, status="invalid_endpoint")
+        query = urlencode({"start_time": start, "end_time": end})
+        try:
+            reply = http_json("GET", f"{base}/account/costs?{query}", timeout=15,
+                              headers={**self._headers(), "Content-Type": "application/json"})
+            if not isinstance(reply, dict) or "code" not in reply:
+                return dict(report, status="invalid_response")
+            data = self._check(reply)
+            if not isinstance(data, dict):
+                return dict(report, status="invalid_response")
+            if "code" in data and str(data["code"]) != "0":
+                self._check(data)
+            packages = data.get("resource_pack_subscribe_infos")
+            if not isinstance(packages, list):
+                return dict(report, status="invalid_response")
+            return dict(report, status="ok", packages=[_package(item) for item in packages])
+        except ProviderError as exc:
+            return dict(report, status="auth_failed" if exc.kind == "auth" else "request_failed")
+        except (OSError, HTTPException):
+            return dict(report, status="request_failed")
+        except (ValueError, OverflowError, RecursionError):
+            return dict(report, status="invalid_response")
 
     def submit(self, ctx: JobContext) -> Result:
         headers = self._headers()
