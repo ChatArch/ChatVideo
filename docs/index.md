@@ -16,6 +16,19 @@ ChatVideo 是 ChatArch 的视频工作台：一个入口调用可灵、火山方
 - 个人付费积分通过本机官方 CLI 使用。安装 `@klingai/cli-cn` 或 `@klingai/cli-global` 后执行 `kling login`，再用 `chatvideo kling account` 和 `chatvideo kling models` 查看账号与模型。`chatvideo kling gen "镜头缓慢推近"` 只预览命令，加 `--submit` 才提交。此渠道独立于服务器预算。
 - 开发者 API 单独计费。使用 `video gen --channel` 指定 `kling:kling-4.5-preview`（需账号有权限）、`kling:kling-4.0` 或 `kling:kling-4.0-flash`。百炼文生视频配置 `CHATVIDEO_DASHSCOPE_API_KEY`，手选 `dashscope:kling/kling-v4-video-generation`。提交前报价为估算，实际以服务商结算为准。
 
+### 批量收取可灵视频
+
+在本机登录可灵官方 CLI 后，保存每次生成返回的 `generationId`。按镜号从已有任务收片，无需开发者 API 密钥。该命令只调用 `kling query_tasks`，不会提交、升级或重拍。网页文件名和 ChatVideo 服务端的 job ID 不能代替 `generationId`。
+
+```bash
+chatvideo kling collect 01=ID_A 02=ID_B --out takes --poll 60 --no-watermark
+chatvideo kling collect --manifest shots.json --out takes --poll 60 --no-watermark
+```
+
+两种输入等价。`shots.json` 是 UTF-8 对象 `{"01":"ID_A","02":"ID_B"}`。也可直接传 ID，目录名由 ID 摘要生成。默认先查所有任务一次，`--poll` 按待完成任务分别等待 0–3600 秒，网络传输另计。指定 `--no-watermark` 时，每份作品必须有官方无水印地址，缺失或回退时该镜头不会入库。这项检查依据官方返回的字段，交付前还应回看画面。
+
+下载成功后按镜号保存为 `takes/01/01.mp4`、`takes/01/02.mp4` 等。每个目录含 `receipt.json`。重跑会核对任务摘要、文件大小与 SHA-256，跳过已完成镜头。已有同名目录冲突或文件校验失败时换新镜号或新输出目录。输出 JSON 中包含相对路径和各镜头状态。只要一项未完成就返回非零，已收片段保留。对 `pending` 或 `timeout` 可用原命令续查。
+
 ## 选择入口
 
 <div class="grid cards" markdown>

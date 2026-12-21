@@ -232,6 +232,32 @@ def kling_gen(prompt: str, first: str | None, last: str | None, model: str, dura
     _kling(*args)
 
 
+@kling.command("collect")
+@click.argument("tasks", nargs=-1)
+@click.option("--manifest", type=click.Path(dir_okay=False, path_type=Path),
+              help='JSON map of shot names to generation IDs, e.g. {"01": "ID_1"}.')
+@click.option("--out", required=True, type=click.Path(file_okay=False, path_type=Path),
+              help="Destination directory. Verified shots are skipped on rerun.")
+@click.option("--poll", default=0, show_default=True, type=click.IntRange(0, 3600),
+              help="Seconds to poll per pending task after checking every ID once.")
+@click.option("--no-watermark", is_flag=True, help="Require the official watermark-free URL for every work.")
+def kling_collect(tasks: tuple[str, ...], manifest: Path | None, out: Path, poll: int, no_watermark: bool) -> None:
+    """Collect existing Kling videos by generation ID or SHOT=ID without submitting jobs."""
+    from chatvideo.kling_collect import CollectionError, collect, parse_tasks
+
+    try:
+        selected = parse_tasks(tasks, manifest)
+    except ValueError as exc:
+        raise click.UsageError(str(exc)) from None
+    try:
+        report = collect(selected, out, poll, no_watermark)
+    except CollectionError as exc:
+        raise click.ClickException(str(exc)) from None
+    _print(report)
+    if not report["ok"]:
+        raise click.exceptions.Exit(1)
+
+
 @main.group()
 def job() -> None:
     """Inspect jobs."""
