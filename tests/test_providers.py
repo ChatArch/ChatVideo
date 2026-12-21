@@ -1,8 +1,3 @@
-import base64
-import hashlib
-import hmac
-import json
-
 import pytest
 
 from chatvideo.config import Settings
@@ -25,16 +20,6 @@ def test_seedance_price_matches_official_examples():
 def test_channel_ids_are_unique():
     ids = [item.channel_id for item in all_specs()]
     assert len(ids) == len(set(ids))
-
-
-def test_kling_jwt_is_hs256_with_documented_claims():
-    token = kling_mod.kling_jwt("ak", "sk", ttl=1800, now=1_000_000)
-    header, payload, sig = token.split(".")
-    pad = lambda s: s + "=" * (-len(s) % 4)
-    assert json.loads(base64.urlsafe_b64decode(pad(header))) == {"alg": "HS256", "typ": "JWT"}
-    assert json.loads(base64.urlsafe_b64decode(pad(payload))) == {"iss": "ak", "exp": 1_001_800, "nbf": 999_995}
-    expected = base64.urlsafe_b64encode(hmac.new(b"sk", f"{header}.{payload}".encode(), hashlib.sha256).digest()).rstrip(b"=").decode()
-    assert sig == expected
 
 
 def _ctx(tmp_path, capability, roles=()):
@@ -78,7 +63,7 @@ def test_kling_request_shape(tmp_path, monkeypatch):
         return {"code": 0, "data": [{"id": "k1", "status": "succeeded", "outputs": [{"type": "video", "url": "https://k/v.mp4"}]}]}
 
     monkeypatch.setattr(kling_mod, "http_json", fake)
-    provider = kling_mod.KlingProvider(Settings.from_env(home=tmp_path, kling_access="apikey", kling_secret=None))
+    provider = kling_mod.KlingProvider(Settings.from_env(home=tmp_path, kling_key=None, kling_access="apikey", kling_secret=None))
     ctx = _ctx(tmp_path, "i2v", ("first_frame",))
     ctx.model = "kling-4.0"
     assert provider.submit(ctx).upstream_id == "k1"

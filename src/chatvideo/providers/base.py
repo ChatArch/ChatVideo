@@ -32,7 +32,7 @@ class ProviderError(RuntimeError):
 @dataclass
 class InputFile:
     asset_id: str
-    role: str  # first_frame, last_frame, reference, image, audio, video
+    role: str  # first_frame, last_frame, reference
     path: Path
     mime: str
 
@@ -70,7 +70,7 @@ class JobContext:
 
 @dataclass
 class Output:
-    kind: str  # image | video | audio
+    kind: str  # video
     url: str | None = None
     path: Path | None = None
     data: bytes | None = None
@@ -119,23 +119,28 @@ def http_json(method: str, url: str, *, headers: dict[str, str] | None = None, b
     if body is not None:
         data = json.dumps(body, ensure_ascii=False).encode("utf-8")
         hdrs.setdefault("Content-Type", "application/json")
+    authorization = hdrs.pop("Authorization", None)
     request = urllib.request.Request(url, data=data, method=method, headers=hdrs)
+    if authorization:
+        # A redirect target must not receive the API key.
+        request.add_unredirected_header("Authorization", authorization)
     try:
         with urllib.request.urlopen(request, timeout=timeout, context=ssl.create_default_context()) as resp:
             raw = resp.read()
     except urllib.error.HTTPError as exc:
-        raw = exc.read()
-        text = raw.decode("utf-8", "replace")[:600]
+        # Error bodies sometimes repeat credentials, prompts or uploaded files.
+        # ProviderError is persisted to the job and displayed in the browser.
+        exc.close()
         kind = {401: "auth", 403: "entitlement", 402: "quota", 429: "quota", 400: "invalid", 404: "entitlement"}.get(exc.code, "upstream")
-        raise ProviderError(f"HTTP {exc.code}: {text}", kind=kind, status=exc.code) from None
+        raise ProviderError(f"HTTP {exc.code} ({kind})", kind=kind, status=exc.code) from None
     except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
-        raise ProviderError(f"network: {exc}", kind="network") from None
+        raise ProviderError(f"network: {type(exc).__name__}", kind="network") from None
     if not raw:
         return {}
     try:
         return json.loads(raw)
     except ValueError:
-        raise ProviderError(f"non-JSON reply: {raw[:200]!r}") from None
+        raise ProviderError("non-JSON reply") from None
 
 
 def download(url: str, dest: Path, timeout: float = 600) -> Path:

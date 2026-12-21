@@ -1,7 +1,6 @@
 """Free demo channel: ffmpeg placeholders, so the whole flow runs without paid calls.
 
-Enabled only with CHATVIDEO_DEMO_CHANNELS=1 (tests, previews). Images are
-gradient patterns; clips crossfade from the first frame to the last.
+Enabled only with CHATVIDEO_DEMO_CHANNELS=1 (tests, previews). Clips transition from the first frame to the last.
 """
 
 from __future__ import annotations
@@ -34,14 +33,7 @@ class DemoProvider(Provider):
         seed = zlib.crc32(f"{ctx.prompt}|{ctx.job_id}".encode()) % 997
         width, height = self._size(ctx)
         ff = self.settings.ffmpeg
-        if ctx.capability in ("t2i", "i2i"):
-            count = max(1, min(4, int(ctx.params.get("n") or 1)))
-            outputs = []
-            for index in range(count):
-                path = media.demo_image(work / f"demo-{index}.png", width, height, seed + index, ff)
-                outputs.append(Output(kind="image", path=path, ext=".png"))
-            return Result(status="succeeded", outputs=outputs)
-        first = ctx.input("first_frame", "image", "reference")
+        first = ctx.input("first_frame", "reference")
         last = ctx.input("last_frame")
         duration = float(ctx.params.get("duration") or 5)
         path = media.demo_video(work / "demo.mp4", duration, width, height, first.path if first else None, last.path if last else None, seed, ff)

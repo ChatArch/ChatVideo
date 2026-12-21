@@ -18,8 +18,6 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 
 CAPABILITIES: tuple[tuple[str, str], ...] = (
-    ("t2i", "文生图"),
-    ("i2i", "改图"),
     ("t2v", "文生视频"),
     ("i2v", "图生视频"),
     ("flf2v", "首尾帧"),
@@ -27,12 +25,9 @@ CAPABILITIES: tuple[tuple[str, str], ...] = (
 )
 CAP_LABEL = dict(CAPABILITIES)
 VIDEO_CAPS = {"t2v", "i2v", "flf2v", "ref2v"}
-IMAGE_CAPS = {"t2i", "i2i"}
 
 # Inputs each capability needs (role -> minimum count).
 REQUIRED_INPUTS: dict[str, dict[str, int]] = {
-    "t2i": {},
-    "i2i": {"image": 1},
     "t2v": {},
     "i2v": {"first_frame": 1},
     "flf2v": {"first_frame": 1, "last_frame": 1},
@@ -91,6 +86,7 @@ class ModelSpec:
     note: str = ""
     family: str = ""
     max_refs: int = 1
+    manual_only: bool = False  # Explicitly select opt-in billing routes.
 
     @property
     def channel_id(self) -> str:
@@ -108,10 +104,14 @@ class ModelSpec:
                 out[key] = value
         return out
 
+    def validation_error(self, capability: str, params: dict[str, Any]) -> str:
+        """Check combinations of cleaned parameters before reserving a budget."""
+        return ""
+
     def missing_inputs(self, capability: str, inputs: list[dict[str, str]]) -> str:
         need = REQUIRED_INPUTS.get(capability, {})
         lacking = [role for role, count in need.items() if sum(1 for item in inputs if item.get("role") == role) < count]
-        return "、".join({"first_frame": "首帧", "last_frame": "尾帧", "image": "原图", "reference": "参考图"}.get(role, role) for role in lacking)
+        return "、".join({"first_frame": "首帧", "last_frame": "尾帧", "reference": "参考图"}.get(role, role) for role in lacking)
 
     def estimate(self, capability: str, params: dict[str, Any]) -> float:
         if self.price is None:
@@ -129,7 +129,7 @@ class ModelSpec:
             "id": self.channel_id, "provider": self.provider, "model": self.model, "label": self.label,
             "family": self.family, "kind": self.kind, "capabilities": list(self.capabilities),
             "params": [param.to_dict() for param in self.params], "integrated": self.integrated,
-            "price_note": self.price_note, "note": self.note, "max_refs": self.max_refs,
+            "price_note": self.price_note, "note": self.note, "max_refs": self.max_refs, "manual_only": self.manual_only,
         }
 
 
@@ -184,7 +184,7 @@ class Catalog:
 
     def usable(self, capability: str) -> list[ModelSpec]:
         rank = {"api": 0, "local": 1, "demo": 2}
-        found = [spec for spec in self.specs if capability in spec.capabilities and spec.integrated and self.configured(spec)]
+        found = [spec for spec in self.specs if capability in spec.capabilities and spec.integrated and not spec.manual_only and self.configured(spec)]
         healthy = sorted(found, key=lambda spec: (self.health.view(spec.channel_id)["state"] == "failed", rank.get(spec.kind, 3)))
         return healthy
 

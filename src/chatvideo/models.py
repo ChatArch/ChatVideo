@@ -1,13 +1,15 @@
 """The model list: every channel ChatVideo knows, integrated or reserved.
 
 Facts (model ids, parameter ranges, prices) come from the official docs read on
-2026-12-18 (projects/12-18-chatvideo-redesign/reports/provider-docs.md). Ids
+2026-12-18. Kling and Bailian Kling were rechecked on 2026-12-21. Ids
 marked "[未核]" in notes were seen only in third-party sources; a failed call
 shows up as channel health, nothing else breaks. Prices are estimates in CNY
 (USD at 7.2); the bill is the authority.
 """
 
 from __future__ import annotations
+
+import math
 
 from chatvideo.catalog import ModelSpec, Param
 
@@ -48,38 +50,127 @@ def seedance_tokens(rates: dict[str, float]):
     return price
 
 
-def per_image(value: float):
-    return lambda cap, p: value * max(1, int(p.get("n") or 1))
-
-
-def n_images(default=1) -> Param:
-    return Param("n", "张数", options=[1, 2, 3, 4], default=default)
-
-
 VIDEO_ALL = ("t2v", "i2v", "flf2v")
+KLING_STD = {"720p": 1.0, "1080p": 1.5, "4k": 3.5}
+KLING_V3 = {"720p": 0.6, "1080p": 0.8, "4k": 3.0}
+KLING_V3_AUDIO = {"720p": 0.9, "1080p": 1.2, "4k": 3.0}
+KLING_TURBO = {"720p": 0.8, "1080p": 1.0}
+KLING_RATIOS = ["16:9", "9:16", "1:1"]
 
 
-def kling_specs() -> list[ModelSpec]:
+class KlingSpec(ModelSpec):
+    """Kling billed by output time on these video-only routes."""
+
+    @staticmethod
+    def prompt(params: dict) -> str:
+        prompt = str(params.get("prompt") or "").strip()
+        if params.get("negative_prompt"):
+            prompt += f"\n避免出现：{params['negative_prompt']}"
+        return prompt
+
+    def validation_error(self, capability: str, params: dict) -> str:
+        if capability in ("t2v", "ref2v") and not str(params.get("prompt") or "").strip():
+            return "请填写视频描述"
+        if self.model.startswith(("kling-2.", "kling/kling-v3")) and len(self.prompt(params)) > 2500:
+            return "该模型的提示词合计不能超过 2500 个字符"
+        if self.model.startswith("kling-3.") and len(self.prompt(params)) > 3072:
+            return "该模型的提示词合计不能超过 3072 个字符"
+        if self.model == "kling-2.6":
+            if capability == "flf2v" and (params.get("audio") or params.get("resolution") != "1080p"):
+                return "可灵 2.6 首尾帧仅支持 1080p 无声视频"
+            if params.get("audio") and params.get("resolution") != "1080p":
+                return "可灵 2.6 有声视频仅支持 1080p"
+        return ""
+
+    def actual_cost(self, capability: str, params: dict, usage: dict, estimate: float) -> float:
+        # Official Kling reports a decimal string in seconds. Bailian reports duration.
+        try:
+            seconds = float(usage["output_duration" if self.provider == "kling" else "duration"])
+        except (KeyError, TypeError, ValueError, OverflowError):
+            return estimate
+        if not math.isfinite(seconds) or seconds <= 0:
+            return estimate
+        return self.estimate(capability, {**params, "duration": seconds})
+
+
+def kling_specs() -> list[KlingSpec]:
+    # Mainland official rates for jobs without input video or HDR.
+    # https://klingai.com/document-api/pricing/base/video
+    v3 = per_second(KLING_V3, KLING_V3_AUDIO)
+    omni = per_second(KLING_V3, {"720p": 0.8, "1080p": 1.0, "4k": 3.0})
+    k_ratio = ratio(options=KLING_RATIOS, caps=("t2v",))
     audio = Param("audio", "原生音频", kind="bool", default=False)
-    k_ratio = ratio(caps=("t2v",))
-    note_slug = "路径按官方规律推测 [未核]"
     return [
-        ModelSpec("kling", "kling-4.5-preview", "可灵 4.5 Preview", ("i2v", "flf2v"), [resolution(["1080p", "480p"], "1080p"), duration([5, 10, 15, 30], 10)],
-                  price=per_second({"1080p": 1.25, "480p": 1.25}), price_note="约 ¥1.25/秒（限时）", note="12-15 开放的预览版，最长 45 秒；480p 为 Draft 模式", family="可灵"),
-        ModelSpec("kling", "kling-4.0", "可灵 4.0", VIDEO_ALL, [k_ratio, resolution(["720p", "1080p", "4k"], "1080p"), duration([5, 10, 15, 30], 5)],
-                  price=per_second({"720p": 1.0, "1080p": 1.5, "4k": 3.5}), price_note="720p ¥1 / 1080p ¥1.5 / 4K ¥3.5 每秒", note="支持首帧、中间帧、尾帧", family="可灵"),
-        ModelSpec("kling", "kling-4.0-flash", "可灵 4.0 Flash", ("t2v", "i2v"), [k_ratio, resolution(["720p"], "720p"), duration([5, 10], 5)],
-                  price=per_second({"720p": 0.6}), price_note="¥0.6/秒", note=note_slug, family="可灵"),
-        ModelSpec("kling", "kling-3.0", "可灵 3.0", ("t2v", "i2v", "flf2v", "ref2v"), [k_ratio, resolution(["720p", "1080p", "4k"], "720p"), duration([5, 10, 15], 5), audio],
-                  price=per_second({"720p": 0.6, "1080p": 0.8, "4k": 3.0}, {"720p": 0.9, "1080p": 1.2, "4k": 3.0}), price_note="720p ¥0.6 / 1080p ¥0.8 每秒，带音频更高", note="多镜头、最多 3 个主体元素", family="可灵", max_refs=3),
-        ModelSpec("kling", "kling-3.0-turbo", "可灵 3.0 Turbo", ("t2v", "i2v"), [k_ratio, resolution(["720p", "1080p"], "720p"), duration([5, 10], 5)],
-                  price=per_second({"720p": 0.8, "1080p": 1.0}), price_note="含原生音频，720p ¥0.8/秒", note=note_slug + "；只支持 API Key 鉴权", family="可灵"),
-        ModelSpec("kling", "kling-2.6", "可灵 2.6", VIDEO_ALL, [k_ratio, resolution(["720p", "1080p"], "720p"), duration([5, 10], 5), audio],
-                  price=per_second({"720p": 0.3, "1080p": 0.5}, {"720p": 1.0, "1080p": 1.0}), price_note="720p ¥0.3 / 1080p ¥0.5 每秒", note="便宜档", family="可灵"),
-        ModelSpec("kling", "kling-2.5-turbo", "可灵 2.5 Turbo", ("t2v", "i2v"), [k_ratio, resolution(["720p", "1080p"], "720p"), duration([5, 10], 5)],
-                  price=per_second({"720p": 0.3, "1080p": 0.5}), price_note="720p ¥0.3/秒", note=note_slug, family="可灵"),
-        ModelSpec("kling", "kling-4.0-image", "可灵图像 4.0", ("t2i", "i2i"), [ratio(options=RATIOS + ["3:2", "2:3"]), resolution(["2k", "4k"], "2k"), n_images()],
-                  price=per_image(0.2), price_note="单价未核（按 ¥0.2/张估）", note="参考图 ≤10 张", family="可灵"),
+        KlingSpec(
+            "kling", "kling-4.5-preview", "可灵 4.5 Preview", VIDEO_ALL,
+            [ratio(options=RATIOS + ["adaptive"], caps=("t2v",)), resolution(["480p", "1080p"], "480p"),
+             duration(range(3, 46), 5), Param("prompt_mode", "提示词模式", options=["director", "precision"], default="director")],
+            price=per_second({"480p": 0.3, "1080p": 1.2}),
+            price_note="限时 480p ¥0.3 / 1080p ¥1.2 每秒，原价 ¥0.4 / ¥1.5",
+            note="官方 API 单独计费。480p 样片，1080p 正片。精准模式 precision 需企业白名单。", family="可灵",
+        ),
+        KlingSpec(
+            "kling", "kling-4.0", "可灵 4.0", (*VIDEO_ALL, "ref2v"),
+            [ratio(caps=("t2v", "ref2v")), resolution(list(KLING_STD), "720p"), duration(range(3, 31), 5)],
+            price=per_second(KLING_STD), price_note="720p ¥1 / 1080p ¥1.5 / 4K ¥3.5 每秒",
+            note="参考图可在提示词中按顺序用 @image_1 等标明用途。", family="可灵", max_refs=10,
+        ),
+        KlingSpec(
+            "kling", "kling-4.0-flash", "可灵 4.0 Flash", ("t2v", "i2v", "ref2v"),
+            [ratio(caps=("t2v", "ref2v")), resolution(["720p"], "720p"), duration(range(3, 21), 5)],
+            price=per_second({"720p": 0.6}), price_note="720p ¥0.6/秒",
+            note="3 至 20 秒，支持首帧或参考图。", family="可灵", max_refs=10,
+        ),
+        KlingSpec(
+            "kling", "kling-3.0", "可灵 3.0", (*VIDEO_ALL, "ref2v"),
+            [ratio(options=KLING_RATIOS, caps=("t2v", "ref2v")), resolution(list(KLING_V3), "720p"), duration(range(3, 16), 5), audio],
+            price=lambda cap, p: (omni if cap == "ref2v" else v3)(cap, p),
+            price_note="无声 720p ¥0.6 / 1080p ¥0.8 每秒，有声另计", note="参考图走可灵 3.0 Omni 接口。", family="可灵", max_refs=7,
+        ),
+        KlingSpec(
+            "kling", "kling-3.0-turbo", "可灵 3.0 Turbo", ("t2v", "i2v"),
+            [k_ratio, resolution(list(KLING_TURBO), "720p"), duration(range(3, 16), 5)],
+            price=per_second(KLING_TURBO), price_note="含原生音频，720p ¥0.8 / 1080p ¥1 每秒", family="可灵",
+        ),
+        KlingSpec(
+            "kling", "kling-2.6", "可灵 2.6", VIDEO_ALL,
+            [k_ratio, resolution(["720p", "1080p"], "720p"), duration([5, 10], 5),
+             Param("audio", "原生音频（仅 1080p）", kind="bool", default=False, caps=("t2v", "i2v"))],
+            price=per_second({"720p": 0.3, "1080p": 0.5}, {"1080p": 1.0}),
+            price_note="无声 720p ¥0.3 / 1080p ¥0.5 每秒，有声 ¥1/秒", note="首尾帧仅支持 1080p 无声。", family="可灵",
+        ),
+        KlingSpec(
+            "kling", "kling-2.5-turbo", "可灵 2.5 Turbo", ("t2v", "i2v"),
+            [k_ratio, resolution(["720p", "1080p"], "720p"), duration([5, 10], 5)],
+            price=per_second({"720p": 0.3, "1080p": 0.5}), price_note="720p ¥0.3 / 1080p ¥0.5 每秒", family="可灵",
+        ),
+    ]
+
+
+def bailian_kling_specs() -> list[KlingSpec]:
+    # https://help.aliyun.com/zh/model-studio/kling-video-generation-api-reference/
+    # This product requires public URLs for source frames. Keep private assets local.
+    k_ratio = ratio(options=KLING_RATIOS)
+    note = "北京地域按量计费，需在百炼单独授权可灵。仅文生视频，须手动选择。"
+    return [
+        KlingSpec(
+            "dashscope", "kling/kling-v4-video-generation", "可灵 4.0 · 百炼", ("t2v",),
+            [ratio(options=KLING_RATIOS + ["21:9"]), resolution(list(KLING_STD), "720p"), duration(range(3, 31), 5)],
+            price=per_second(KLING_STD), price_note="含原生音频，720p ¥1 / 1080p ¥1.5 / 4K ¥3.5 每秒",
+            note=note, family="可灵", manual_only=True,
+        ),
+        KlingSpec(
+            "dashscope", "kling/kling-v3-video-generation", "可灵 3.0 · 百炼", ("t2v",),
+            [k_ratio, resolution(list(KLING_V3), "720p"), duration(range(3, 16), 5), Param("audio", "原生音频", kind="bool", default=False)],
+            price=per_second(KLING_V3, KLING_V3_AUDIO), price_note="无声 720p ¥0.6 / 1080p ¥0.8 每秒，有声另计",
+            note=note, family="可灵", manual_only=True,
+        ),
+        KlingSpec(
+            "dashscope", "kling/kling-v3-turbo-video-generation", "可灵 3.0 Turbo · 百炼", ("t2v",),
+            [k_ratio, resolution(list(KLING_TURBO), "720p"), duration(range(3, 16), 5)],
+            price=per_second(KLING_TURBO), price_note="含原生音频，720p ¥0.8 / 1080p ¥1 每秒",
+            note=note, family="可灵", manual_only=True,
+        ),
     ]
 
 
@@ -102,13 +193,6 @@ def ark_specs() -> list[ModelSpec]:
                   price=seedance_tokens({"480p": 46, "720p": 46, "1080p": 51}), price_note="单价未核（按 2.0 估）", note="音画同出；模型 ID 来自三方 [未核]", family="Seedance"),
         ModelSpec("ark", "doubao-seedance-1-0-pro-250528", "Seedance 1.0 Pro", VIDEO_ALL, [ratio(), resolution(["480p", "1080p"], "1080p"), duration([5, 10], 5), seed],
                   price=seedance_tokens({"480p": 15, "1080p": 15}), price_note="单价未核（按 ¥15/百万 token 估）", note="旧版", family="Seedance"),
-        ModelSpec("ark", "doubao-seedream-5-0-pro-260628", "Seedream 5.0 Pro", ("t2i", "i2i"), [ratio(options=RATIOS + ["3:2", "2:3"]), n_images()],
-                  price=per_image(0.30), price_note="¥0.30/张", note="模型 ID 来自三方 [未核]", family="Seedream"),
-        ModelSpec("ark", "doubao-seedream-5-0-260128", "Seedream 5.0", ("t2i", "i2i"), [ratio(options=RATIOS + ["3:2", "2:3"]), n_images()],
-                  price=per_image(0.12), price_note="约 ¥0.12/张", note="模型 ID 来自三方 [未核]", family="Seedream"),
-        ModelSpec("ark", "doubao-seedream-4-0-250828", "Seedream 4.0", ("t2i", "i2i"), [ratio(options=RATIOS + ["3:2", "2:3"]), n_images()],
-                  price=per_image(0.20), price_note="¥0.20/张", note="参考图 ≤14", family="Seedream"),
-        ModelSpec("ark", "doubao-seedream-5-5", "Seedream 5.5", ("t2i", "i2i"), [], integrated=False, price_note="¥0.13/张起", note="官方已发布，模型 ID 未公开，控制台查到后启用", family="Seedream"),
     ]
 
 
@@ -125,10 +209,6 @@ def dashscope_specs() -> list[ModelSpec]:
         ModelSpec("dashscope", "wan2.2-kf2v-flash", "万相 2.2 首尾帧 Flash", ("flf2v",), [res3, duration([5], 5)],
                   price=per_second({"480p": 0.1, "720p": 0.2, "1080p": 0.48}), price_note="单价未核（估）", note="便宜的首尾帧", family="万相"),
         ModelSpec("dashscope", "wan2.7-r2v-2026-06-12", "万相 2.7 参考生视频", ("ref2v",), [], integrated=False, price_note="未核", note="多角色参考，请求体未核", family="万相"),
-        ModelSpec("dashscope", "qwen-image-3.0", "千问图像 3.0", ("t2i", "i2i"), [ratio(), n_images()],
-                  price=per_image(0.25), price_note="单价未核（按 ¥0.25/张估）", note="文生图与编辑一体", family="千问图像"),
-        ModelSpec("dashscope", "wan2.7-image-pro", "万相图像 2.7 Pro", ("t2i", "i2i"), [ratio(), n_images()], price=per_image(0.5), price_note="¥0.5/张", family="万相"),
-        ModelSpec("dashscope", "wan2.7-image", "万相图像 2.7", ("t2i", "i2i"), [ratio(), n_images()], price=per_image(0.2), price_note="¥0.2/张", family="万相"),
     ]
 
 
@@ -148,7 +228,6 @@ def minimax_specs() -> list[ModelSpec]:
 def gemini_specs() -> list[ModelSpec]:
     return [
         ModelSpec("gemini", "gemini-omni-1.2-flash", "Gemini Omni Flash", ("t2v", "i2v", "flf2v", "ref2v"), [], integrated=False, price_note="720p 约 $0.07/秒 [三方]", note="Veo 已于 2026-10-22 在 Gemini API 下线，由它取代", family="Google"),
-        ModelSpec("gemini", "gemini-3.1-flash-image", "Gemini 3.1 Flash Image", ("t2i", "i2i"), [], integrated=False, price_note="1K $0.067/张", note="免费档没有图像输出", family="Google"),
     ]
 
 
@@ -158,8 +237,6 @@ LOCAL_MODELS = {
     "wan2.1-t2v-1.3b": ("Wan2.1 T2V-1.3B（本地）", ("t2v",), True, "Apache-2.0；约 8GB 显存，480P，小卡也能跑"),
     "wan2.1-flf2v-14b": ("Wan2.1 FLF2V-14B（本地）", ("flf2v",), True, "Apache-2.0；首尾帧专用，80GB 卡"),
     "wan2.2-i2v-a14b": ("Wan2.2 I2V-A14B（本地）", ("i2v", "flf2v"), True, "Apache-2.0；80GB 卡；last_image 做首尾帧"),
-    "qwen-image-2512": ("Qwen-Image-2512（本地）", ("t2i",), True, "Apache-2.0；80GB 卡，24GB 需 offload"),
-    "qwen-image-edit-2511": ("Qwen-Image-Edit-2511（本地）", ("i2i",), True, "Apache-2.0；多图编辑"),
     "hunyuanvideo-1.5-480p": ("HunyuanVideo 1.5 480p（本地）", ("t2v", "i2v"), False, "腾讯社区许可；14GB 起；待接入"),
     "minimax-h3-open": ("MiniMax-H3 开源版（本地）", ("t2v", "flf2v", "ref2v"), False, "33B，两张 80GB 卡 bf16；音画同出；许可需审；待接入"),
     "ltx-2": ("LTX-2（本地）", ("t2v", "i2v", "flf2v"), False, "19B，音画同出；待接入"),
@@ -169,9 +246,8 @@ LOCAL_MODELS = {
 def local_specs() -> list[ModelSpec]:
     specs = []
     for key, (label, caps, integrated, note) in LOCAL_MODELS.items():
-        params = [ratio(options=["16:9", "9:16", "1:1"]), duration([3, 5], 5)] if caps != ("t2i",) and caps != ("i2i",) else [ratio(options=["16:9", "9:16", "1:1"])]
-        if "t2v" in caps or "i2v" in caps or "flf2v" in caps:
-            params.append(resolution(["480p", "720p"], "480p"))
+        params = [ratio(options=["16:9", "9:16", "1:1"]), duration([3, 5], 5)]
+        params.append(resolution(["480p", "720p"], "480p"))
         params.append(Param("steps", "步数", options=[20, 30, 40, 50], default=30))
         params.append(Param("seed", "种子", kind="text", default=""))
         specs.append(ModelSpec("local", key, label, caps, params, integrated=integrated, kind="local", price_note="免费（自有 GPU）", note=note, family="本地"))
@@ -180,10 +256,9 @@ def local_specs() -> list[ModelSpec]:
 
 def demo_specs() -> list[ModelSpec]:
     return [
-        ModelSpec("demo", "demo-image", "演示图片（免费）", ("t2i", "i2i"), [ratio(), n_images()], kind="demo", price_note="免费", note="ffmpeg 生成的占位图，只用于测试流程", family="演示"),
         ModelSpec("demo", "demo-video", "演示视频（免费）", ("t2v", "i2v", "flf2v", "ref2v"), [ratio(), duration([3, 5], 3)], kind="demo", price_note="免费", note="首帧到尾帧的占位过渡，只用于测试流程", family="演示"),
     ]
 
 
 def all_specs(settings=None) -> list[ModelSpec]:
-    return kling_specs() + ark_specs() + dashscope_specs() + minimax_specs() + gemini_specs() + local_specs() + demo_specs()
+    return kling_specs() + ark_specs() + dashscope_specs() + bailian_kling_specs() + minimax_specs() + gemini_specs() + local_specs() + demo_specs()

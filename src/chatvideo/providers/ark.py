@@ -1,20 +1,15 @@
-"""Volcengine Ark (火山方舟): Seedream images (sync) and Seedance videos (async tasks).
-
-Docs (read 2026-12-18): images POST /images/generations; videos
-POST /contents/generations/tasks, GET /contents/generations/tasks/{id}.
-"""
+"""Volcengine Ark (火山方舟) Seedance video jobs."""
 
 from __future__ import annotations
 
 from chatvideo.providers.base import JobContext, Output, Provider, ProviderError, Result, http_json
 
-SEEDREAM_SIZES = {"16:9": "2560x1440", "9:16": "1440x2560", "1:1": "2048x2048", "4:3": "2304x1728", "3:4": "1728x2304", "21:9": "3024x1296", "3:2": "2496x1664", "2:3": "1664x2496"}
 TERMINAL_FAIL = {"failed", "expired", "cancelled"}
 
 
 class ArkProvider(Provider):
     id = "ark"
-    label = "火山方舟（Seedream / Seedance）"
+    label = "火山方舟（Seedance）"
 
     def configured(self) -> bool:
         return bool(self.settings.ark_key)
@@ -26,38 +21,6 @@ class ArkProvider(Provider):
         return self.settings.ark_base.rstrip("/") + path
 
     def submit(self, ctx: JobContext) -> Result:
-        if ctx.capability in ("t2i", "i2i"):
-            return self._image(ctx)
-        return self._video(ctx)
-
-    # ---------------------------------------------------------------- images
-    def _image(self, ctx: JobContext) -> Result:
-        p = ctx.params
-        body = {
-            "model": ctx.model,
-            "prompt": ctx.prompt,
-            "size": SEEDREAM_SIZES.get(str(p.get("ratio") or "16:9"), "2048x2048"),
-            "response_format": "url",
-            "watermark": bool(p.get("watermark", False)),
-        }
-        images = [item.data_url() for item in ctx.inputs if item.role in ("image", "reference")]
-        if images:
-            body["image"] = images[0] if len(images) == 1 else images
-        count = max(1, min(4, int(p.get("n") or 1)))
-        outputs: list[Output] = []
-        for _ in range(count):
-            data = http_json("POST", self._url("/images/generations"), headers=self._headers(), body=body, timeout=300)
-            if data.get("error"):
-                raise ProviderError(str(data["error"]), kind="upstream")
-            for item in data.get("data") or []:
-                if item.get("url"):
-                    outputs.append(Output(kind="image", url=item["url"], ext=".jpeg" if "jpeg" in item["url"] else None))
-        if not outputs:
-            return Result(status="failed", error="Seedream 没有返回图片")
-        return Result(status="succeeded", outputs=outputs, usage={"images": len(outputs)})
-
-    # ---------------------------------------------------------------- videos
-    def _video(self, ctx: JobContext) -> Result:
         p = ctx.params
         content: list[dict] = []
         if ctx.prompt:
@@ -86,7 +49,7 @@ class ArkProvider(Provider):
         data = http_json("POST", self._url("/contents/generations/tasks"), headers=self._headers(), body=body)
         task_id = data.get("id")
         if not task_id:
-            raise ProviderError(f"Seedance 没有返回任务号：{data}")
+            raise ProviderError("Seedance 没有返回任务号")
         return Result(status="running", upstream_id=task_id, progress=0.05, poll_after=8)
 
     def poll(self, ctx: JobContext) -> Result:
@@ -103,7 +66,7 @@ class ArkProvider(Provider):
         return Result(status="running", poll_after=8, progress=0.15 if status == "queued" else None)
 
     def cancel(self, ctx: JobContext) -> None:
-        if ctx.upstream_id and ctx.capability not in ("t2i", "i2i"):
+        if ctx.upstream_id:
             try:
                 http_json("DELETE", self._url(f"/contents/generations/tasks/{ctx.upstream_id}"), headers=self._headers())
             except ProviderError:
