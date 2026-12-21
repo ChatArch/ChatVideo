@@ -18,11 +18,12 @@ chatvideo
 ├── job  # Inspect jobs.
 │   ├── list [--limit LIMIT]  # Recent jobs.
 │   └── show <JOB-ID>  # One job with its outputs.
-├── kling  # Local Kling account via the official CLI (separate from developer API keys).
+├── kling  # Personal Kling CLI and read-only developer API usage.
 │   ├── account  # Show membership and usable credits for the signed-in CLI account.
 │   ├── collect [TASKS...] [--manifest MANIFEST] [--out OUT] [--poll POLL] [--no-watermark]  # Collect existing Kling videos by generation ID or SHOT=ID without submitting jobs.
 │   ├── gen <PROMPT> [--first FIRST] [--last LAST] [--model MODEL] [--duration DURATION] [--submit]  # Prepare or submit a video using the local paid account, outside server budgets.
-│   └── models  # Show account-specific model and parameter availability.
+│   ├── models  # Show account-specific model and parameter availability.
+│   └── usage [--start-ms START-MS] [--end-ms END-MS]  # Read developer API resource packages (12h delay), separate from personal credits.
 ├── serve [--host HOST] [--port PORT]  # Run the web app (ChatLogin accounts, jobs, storyboard).
 ├── video  # Video generation.
 │   └── gen [PROMPT] [--first FIRST] [--last LAST] [--ref REFS] [--channel CHANNEL] [--param PARAM] [--owner OWNER] [--no-wait] [--out OUT]  # Text, first-frame, first+last-frame or reference video.
@@ -44,11 +45,12 @@ chatvideo
 ├── job  # Inspect jobs.
 │   ├── list  # Recent jobs.
 │   └── show  # One job with its outputs.
-├── kling  # Local Kling account via the official CLI (separate from developer API keys).
+├── kling  # Personal Kling CLI and read-only developer API usage.
 │   ├── account  # Show membership and usable credits for the signed-in CLI account.
 │   ├── collect  # Collect existing Kling videos by generation ID or SHOT=ID without submitting jobs.
 │   ├── gen  # Prepare or submit a video using the local paid account, outside server budgets.
-│   └── models  # Show account-specific model and parameter availability.
+│   ├── models  # Show account-specific model and parameter availability.
+│   └── usage  # Read developer API resource packages (12h delay), separate from personal credits.
 ├── serve  # Run the web app (ChatLogin accounts, jobs, storyboard).
 ├── video  # Video generation.
 │   └── gen  # Text, first-frame, first+last-frame or reference video.

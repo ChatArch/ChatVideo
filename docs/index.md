@@ -16,6 +16,12 @@ ChatVideo 是 ChatArch 的视频工作台：一个入口调用可灵、火山方
 - 个人付费积分通过本机官方 CLI 使用。安装 `@klingai/cli-cn` 或 `@klingai/cli-global` 后执行 `kling login`，再用 `chatvideo kling account` 和 `chatvideo kling models` 查看账号与模型。`chatvideo kling gen "镜头缓慢推近"` 只预览命令，加 `--submit` 才提交。此渠道独立于服务器预算。
 - 开发者 API 单独计费。使用 `video gen --channel` 指定 `kling:kling-4.5-preview`（需账号有权限）、`kling:kling-4.0` 或 `kling:kling-4.0-flash`。百炼文生视频配置 `CHATVIDEO_DASHSCOPE_API_KEY`，手选 `dashscope:kling/kling-v4-video-generation`。提交前报价为估算，实际以服务商结算为准。
 
+### 开发者 API 资源包
+
+用 `chatvideo kling usage` 查开发者 API 资源包，个人灵感值仍用 `chatvideo kling account` 查询。用量命令只向配置的北京或新加坡官方端点发送一次 [GET /account/costs](https://kling.ai/document-api/apiReference/accountInfoInquiry)，不打开本地任务库或提交任务。未配置开发者密钥时，返回 `status=not_configured`、`packages=null` 和非零退出码。
+
+默认查询近 30 天。自选窗口同时传入 `--start-ms` 和 `--end-ms`，使用 Unix 毫秒时间戳。JSON 按包列出 `remaining_quantity`、状态、有效期、档位和可识别的模型名。成功返回空列表仅说明该窗口未返回资源包。不同包不直接相加，也不能当成实时可用额度。官方注明统计延迟 12 小时，请求频率每秒最多一次。
+
 ### 批量收取可灵视频
 
 在本机登录可灵官方 CLI 后，保存每次生成返回的 `generationId`。按镜号从已有任务收片，无需开发者 API 密钥。该命令只调用 `kling query_tasks`，不会提交、升级或重拍。网页文件名和 ChatVideo 服务端的 job ID 不能代替 `generationId`。

@@ -184,7 +184,7 @@ def video_gen(prompt: str, first: str | None, last: str | None, refs: tuple[str,
 
 @main.group()
 def kling() -> None:
-    """Local Kling account via the official CLI (separate from developer API keys)."""
+    """Personal Kling CLI and read-only developer API usage."""
 
 
 def _kling(*args: str) -> None:
@@ -206,6 +206,31 @@ def kling_account() -> None:
 def kling_models() -> None:
     """Show account-specific model and parameter availability."""
     _kling("who_am_i")
+
+
+@kling.command("usage")
+@click.option("--start-ms", type=click.IntRange(min=0), help="Window start, Unix milliseconds.")
+@click.option("--end-ms", type=click.IntRange(min=0), help="Window end, Unix milliseconds.")
+def kling_usage(start_ms: int | None, end_ms: int | None) -> None:
+    """Read developer API resource packages (12h delay), separate from personal credits.
+
+    Defaults to the last 30 days. Supply both timestamps to override the window.
+    Call at most once per second. Unknown usage is null, never a zero balance.
+    """
+    import time
+
+    from chatvideo.config import Settings
+    from chatvideo.providers.kling import KlingProvider
+
+    if start_ms is None and end_ms is None:
+        end_ms = time.time_ns() // 1_000_000
+        start_ms = end_ms - 30 * 86_400_000
+    if start_ms is None or end_ms is None or start_ms >= end_ms:
+        raise click.UsageError("Specify both --start-ms and --end-ms in ascending order.")
+    result = KlingProvider(Settings.from_env()).usage(start_ms, end_ms)
+    _print(result)
+    if result["status"] != "ok":
+        raise click.exceptions.Exit(1)
 
 
 @kling.command("gen")
