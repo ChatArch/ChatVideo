@@ -3,50 +3,67 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>ChatVideo · 图像与视频生成</title>
-  <link rel="icon" href="data:," />
+  <title>视频创作 · ChatVideo</title>
+  <link rel="icon" href="data:,"/>
   <script>
-    try { const t = localStorage.getItem('chatvideo.theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (_) {}
+    try {
+      const t = localStorage.getItem('chatvideo.theme');
+      if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+      if (localStorage.getItem('chatvideo.sidebar') === 'closed') document.documentElement.classList.add('collapsed');
+    } catch (_) {}
   </script>
   <link rel="stylesheet" href="/static/style.css" />
 </head>
 <body>
   <div class="app">
-    <aside class="sidebar">
-      <div class="brand"><span class="logo">▶</span> ChatVideo</div>
-      <nav id="nav">
-        <a href="#/" data-view="home">首页</a>
-        <a href="#/image" data-view="image">图片</a>
-        <a href="#/video" data-view="video">视频</a>
-        <a href="#/projects" data-view="projects">故事板</a>
-        <a href="#/library" data-view="library">素材库</a>
-        <a href="#/channels" data-view="channels">模型通道</a>
+    <aside class="sidebar" id="sidebar" aria-label="视频工作台">
+      <header>
+        <a class="brand" href="#/video" aria-label="ChatVideo 首页"><span class="brand-mark" data-icon="film"></span>video</a>
+        <button id="collapse" class="icon" data-icon="collapse" title="收起侧栏" aria-label="收起侧栏"></button>
+      </header>
+      <button id="new" class="btn" data-icon="plus">新建片段</button>
+      <nav id="nav" aria-label="工作区">
+        <a href="#/video" data-view="video" data-icon="camera">视频创作</a>
+        <a href="#/projects" data-view="projects" data-icon="story">故事板</a>
+        <a href="#/library" data-view="library" data-icon="folder">素材库</a>
+        <a href="#/channels" data-view="channels" data-icon="sliders">模型通道</a>
       </nav>
-      <div class="sidebar-foot">
-        <div id="me" class="me"></div>
-        <div class="foot-links">
-          <a href="/auth/profile">账号</a>
-          <a href="/auth/users" id="users-link" hidden>用户</a>
-          <button id="theme" class="link">主题</button>
-          <button id="logout" class="link">退出</button>
+      <section class="recent">
+        <div class="row"><h2 class="grow">最近任务</h2><a href="#/jobs">查看全部</a></div>
+        <label class="search" data-icon="search"><input id="job-search" type="search" placeholder="搜索提示词或模型" aria-label="搜索任务"></label>
+        <nav id="recent-list" aria-label="最近任务"></nav>
+      </section>
+      <footer class="sidebar-foot">
+        <div class="account-card">
+          <span class="avatar" id="avatar"></span>
+          <div class="account-copy"><strong id="account-name"></strong><small id="me"></small></div>
+          <button id="logout" class="btn sm">退出</button>
         </div>
-      </div>
+        <div class="foot-links">
+          <a href="/auth/profile">个人账号</a>
+          <a href="/auth/users" id="users-link" hidden>用户管理</a>
+          <a href="#/channels" id="budget" title="本月个人用量与预算"></a>
+        </div>
+      </footer>
     </aside>
-    <main id="view" class="view"></main>
+    <button id="scrim" aria-label="关闭侧栏"></button>
+    <header class="topbar">
+      <button id="toggle" class="icon" aria-controls="sidebar" aria-label="打开侧栏" data-icon="menu"></button>
+      <span class="brand compact"><span class="brand-mark" data-icon="film"></span>video</span>
+      <span class="crumb" id="crumb"></span>
+      <nav class="products" id="products" hidden aria-label="媒体工作台"></nav>
+      <div class="tools">
+        <a id="queue" href="#/jobs" title="任务记录" data-icon="history"><span id="queue-count"></span></a>
+        <button class="icon" id="theme" title="切换主题" aria-label="切换深浅主题"></button>
+      </div>
+    </header>
+    <main id="view" class="view"><div class="empty">正在加载工作台…</div></main>
   </div>
-
-  <section id="dock" class="dock" hidden>
-    <header><span>任务</span><span id="dock-count" class="pill"></span><button id="dock-toggle" class="link">收起</button></header>
-    <div id="dock-list"></div>
-  </section>
-
-  <div id="modal" class="modal" hidden>
-    <div class="modal-card">
-      <header><h3 id="modal-title"></h3><button class="link" data-close>关闭</button></header>
-      <div id="modal-body"></div>
-    </div>
-  </div>
-  <div id="toast" class="toast" hidden></div>
+  <dialog id="modal" aria-labelledby="modal-title">
+    <header><h3 id="modal-title"></h3><button class="icon" data-icon="close" aria-label="关闭" data-close></button></header>
+    <div id="modal-body"></div>
+  </dialog>
+  <div id="toast" role="status" hidden></div>
   <script type="module" src="/static/app.js"></script>
 </body>
 </html>
