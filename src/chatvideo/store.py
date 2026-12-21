@@ -13,7 +13,7 @@ import time
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS projects (
@@ -146,11 +146,13 @@ class Store:
     def _encode(values: dict[str, Any]) -> dict[str, Any]:
         return {key: (json.dumps(value, ensure_ascii=False) if key in _JSON_FIELDS else value) for key, value in values.items()}
 
-    def _insert(self, table: str, values: dict[str, Any]) -> None:
+    def _insert(self, table: str, values: dict[str, Any], check: Callable[[], None] | None = None) -> None:
         values = self._encode(values)
         cols = ", ".join(values)
         marks = ", ".join("?" for _ in values)
         with self.tx() as conn:
+            if check is not None:
+                check()
             conn.execute(f"INSERT INTO {table} ({cols}) VALUES ({marks})", tuple(values.values()))
 
     def _update(self, table: str, row_id: str, values: dict[str, Any]) -> None:
@@ -260,10 +262,10 @@ class Store:
             conn.execute("DELETE FROM assets WHERE id = ?", (asset_id,))
 
     # jobs -----------------------------------------------------------------
-    def create_job(self, **values: Any) -> dict[str, Any]:
+    def create_job(self, *, check: Callable[[], None] | None = None, **values: Any) -> dict[str, Any]:
         now = time.time()
         job = {"id": new_id("job"), "status": "queued", "created_at": now, "updated_at": now, "params": {}, "inputs": [], "outputs": [], **values}
-        self._insert("jobs", job)
+        self._insert("jobs", job, check)
         return self.get_job(job["id"])  # type: ignore[return-value]
 
     def get_job(self, job_id: str) -> dict[str, Any] | None:
@@ -273,6 +275,17 @@ class Store:
         values["updated_at"] = time.time()
         self._update("jobs", job_id, values)
         return self.get_job(job_id)
+
+    def transition_job(self, job_id: str, expected: tuple[str, ...], **values: Any) -> bool:
+        """Only one process may claim a queued job or begin saving its outputs."""
+        values = self._encode({**values, "updated_at": time.time()})
+        sets = ", ".join(f"{name} = ?" for name in values)
+        marks = ", ".join("?" for _ in expected)
+        with self.tx() as conn:
+            return conn.execute(
+                f"UPDATE jobs SET {sets} WHERE id = ? AND status IN ({marks})",
+                (*values.values(), job_id, *expected),
+            ).rowcount == 1
 
     def list_jobs(self, owner: str | None, status: tuple[str, ...] | None = None, project_id: str | None = None, since: float | None = None, limit: int = 100) -> list[dict[str, Any]]:
         clauses, args = [], []
@@ -307,6 +320,11 @@ class Store:
         """After a restart: jobs with an upstream id resume polling, others go back to the queue."""
         with self.tx() as conn:
             resumed = conn.execute("UPDATE jobs SET status = 'running' WHERE status IN ('running', 'downloading') AND upstream_id IS NOT NULL").rowcount
+            # A provider may already have accepted a paid submission when the
+            # process died before persisting its upstream id. Never replay it.
+            conn.execute("UPDATE jobs SET status = 'failed', finished_at = ?, updated_at = ?, error = ? "
+                         "WHERE status IN ('submitting','running','downloading') AND upstream_id IS NULL AND cost > 0",
+                         (time.time(), time.time(), "[restart] 提交结果未知，请核对服务商记录后再决定是否重试"))
             conn.execute("UPDATE jobs SET status = 'queued' WHERE status IN ('submitting', 'running', 'downloading') AND upstream_id IS NULL")
         return resumed
 

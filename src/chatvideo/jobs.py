@@ -59,7 +59,6 @@ class JobRunner:
         self.per_provider = per_provider
         self.tick = tick
         self.events = Events()
-        self._admission = threading.RLock()
         self._pool = ThreadPoolExecutor(max_workers=16, thread_name_prefix="chatvideo-job")
         self._inflight: dict[str, str] = {}  # job id -> provider id
         self._next_poll: dict[str, float] = {}
@@ -155,15 +154,14 @@ class JobRunner:
         inputs = inputs or []
         spec, clean, cost = self.plan(owner=owner, role=role, capability=capability, params=params,
                                       inputs=inputs, channel=channel)
-        with self._admission:
-            self.check_budget(owner, cost)
-            job = self.store.create_job(
-                owner=owner, capability=capability, channel=spec.channel_id, params=clean,
-                inputs=[{"asset_id": item["asset_id"], "role": item["role"]} for item in inputs],
-                project_id=project_id, shot_id=shot_id, cost=cost, group_id=group_id,
-            )
-            self.events.bump()
-            return job
+        job = self.store.create_job(
+            check=lambda: self.check_budget(owner, cost),
+            owner=owner, capability=capability, channel=spec.channel_id, params=clean,
+            inputs=[{"asset_id": item["asset_id"], "role": item["role"]} for item in inputs],
+            project_id=project_id, shot_id=shot_id, cost=cost, group_id=group_id,
+        )
+        self.events.bump()
+        return job
 
     def cancel(self, job_id: str) -> dict[str, Any] | None:
         job = self.store.get_job(job_id)
@@ -252,16 +250,19 @@ class JobRunner:
         spec = self.catalog.get(job["channel"]) if job else None
         if job is None or spec is None:
             raise JobError("任务不存在", 404)
-        self.store.update_job(job_id, status="submitting", started_at=time.time())
-        self._submit_job(self.store.get_job(job_id), spec)
+        claimed = self.store.transition_job(job_id, ("queued",), status="submitting", started_at=time.time())
+        if claimed:
+            self._submit_job(self.store.get_job(job_id), spec)
         while True:
             job = self.store.get_job(job_id)
-            if job["status"] != "running":
+            if job["status"] not in JOB_ACTIVE:
                 return job
             if time.time() > deadline:
                 raise JobError("等待超时", 504)
-            time.sleep(max(1.0, self._next_poll.get(job_id, time.time()) - time.time()))
-            self._poll_job(job, spec)
+            if claimed and job["status"] == "running" and self._next_poll.get(job_id, 0) <= time.time():
+                self._poll_job(job, spec)
+            else:
+                time.sleep(1.0)
 
     # ---------------------------------------------------------- transitions
     def _context(self, job: dict[str, Any], spec: ModelSpec) -> JobContext:
@@ -302,7 +303,7 @@ class JobRunner:
 
     def _apply(self, job: dict[str, Any], spec: ModelSpec, result: Result) -> None:
         current = self.store.get_job(job["id"])
-        if current is None or current["status"] == "cancelled":
+        if current is None or current["status"] not in ("submitting", "running"):
             return
         if result.status == "running":
             values: dict[str, Any] = {"status": "running"}
@@ -312,7 +313,8 @@ class JobRunner:
                 values["progress"] = max(0.0, min(0.99, result.progress))
             else:
                 values["progress"] = min(0.95, (current.get("progress") or 0) + 0.04)
-            self.store.update_job(job["id"], **values)
+            if not self.store.transition_job(job["id"], ("submitting", "running"), **values):
+                return
             self._next_poll[job["id"]] = time.time() + max(2.0, result.poll_after)
             self.events.bump()
             return
@@ -320,7 +322,10 @@ class JobRunner:
             self.catalog.health.record_failure(spec.channel_id, result.error_kind or "upstream")
             self._fail(current, result.error or "上游失败", result.error_kind or "upstream")
             return
-        self.store.update_job(job["id"], status="downloading", progress=0.97, upstream_id=result.upstream_id or current.get("upstream_id"))
+        if not self.store.transition_job(job["id"], ("submitting", "running"), status="downloading",
+                                         progress=0.97, upstream_id=result.upstream_id or current.get("upstream_id")):
+            return
+        current["status"] = "downloading"
         self.events.bump()
         try:
             assets = [self._store_output(current, spec, index, output) for index, output in enumerate(result.outputs)]
@@ -331,7 +336,9 @@ class JobRunner:
             self._fail(current, "上游没有返回结果", "upstream")
             return
         cost = spec.actual_cost(current["capability"], current["params"], result.usage, current["cost"])
-        self.store.update_job(job["id"], status="succeeded", progress=1.0, outputs=[asset["id"] for asset in assets], finished_at=time.time(), cost=cost, error=None)
+        if not self.store.transition_job(job["id"], ("downloading",), status="succeeded", progress=1.0,
+                                         outputs=[asset["id"] for asset in assets], finished_at=time.time(), cost=cost, error=None):
+            return
         self.catalog.health.record_ok(spec.channel_id)
         self._next_poll.pop(job["id"], None)
         shutil.rmtree(self.settings.data_dir / "tmp" / job["id"], ignore_errors=True)
@@ -351,7 +358,7 @@ class JobRunner:
             self.store.update_shot(shot_id, clip_asset=first["id"])
 
     def _fail(self, job: dict[str, Any], message: str, kind: str) -> None:
-        self.store.update_job(job["id"], status="failed", error=f"[{kind}] {message}"[:1000], finished_at=time.time(), cost=0)
+        self.store.transition_job(job["id"], (job["status"],), status="failed", error=f"[{kind}] {message}"[:1000], finished_at=time.time(), cost=0)
         self._next_poll.pop(job["id"], None)
         self.events.bump()
 

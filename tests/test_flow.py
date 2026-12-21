@@ -152,3 +152,40 @@ def test_dashboard_links_and_budget_reservation(client):
     settings.user_monthly_budget = 100
     with pytest.raises(JobError):
         client.app.state.runner.check_budget("alice", 2)
+
+
+def test_cli_does_not_resubmit_a_web_job(client, monkeypatch):
+    runner, store = client.app.state.runner, client.app.state.store
+    monkeypatch.setattr(runner, "_submit_job", lambda *a: pytest.fail("duplicate paid request"))
+    job = store.create_job(owner="alice", channel="demo:demo-video", capability="t2v", status="succeeded")
+    assert runner.run_inline(job["id"])["status"] == "succeeded"
+
+
+def test_concurrent_connections_share_budget_and_claim(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from chatvideo.store import Store
+    path = tmp_path / "jobs.sqlite3"
+    a, b = Store(path), Store(path)
+
+    def admit(store):
+        def check():
+            if store.committed("alice", 0) + 6 > 10:
+                raise ValueError("limit")
+        try:
+            return store.create_job(owner="alice", channel="test", capability="t2v", cost=6, check=check)
+        except ValueError:
+            return None
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        jobs = list(filter(None, pool.map(admit, (a, b))))
+        assert len(jobs) == 1
+        jid = jobs[0]["id"]
+        cli = pool.submit(a.transition_job, jid, ("queued",), status="submitting")
+        web = pool.submit(b.claim_next_job)
+        assert int(cli.result()) + int(bool(web.result())) == 1
+        assert a.transition_job(jid, ("submitting", "running"), status="downloading")
+        assert not b.transition_job(jid, ("submitting", "running"), status="downloading")
+    a.requeue_interrupted()
+    assert b.get_job(jid)["status"] == "failed"
+    assert b.claim_next_job() is None
+    a.close()
+    b.close()
