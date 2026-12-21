@@ -1,8 +1,6 @@
 """Google Gemini API — reserved.
 
-As of 2026-12-18 Veo and Imagen 4 are retired in the Gemini API; video moved to
-Gemini Omni Flash (POST /v1beta/interactions) and images to the Gemini image
-models, whose free tier has no image output. Listed so it can be switched on.
+Gemini Omni Flash is listed as a future video channel.
 """
 
 from __future__ import annotations

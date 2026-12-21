@@ -7,7 +7,7 @@ from chatvideo.cli import main
 def test_help_lists_workbench_commands():
     result = CliRunner().invoke(main, ["--help"])
     assert result.exit_code == 0
-    for name in ("serve", "channels", "image", "video", "job", "concat", "worker", "--tree", "--tree-brief"):
+    for name in ("serve", "channels", "kling", "video", "job", "concat", "worker", "--tree", "--tree-brief"):
         assert name in result.output
 
 
@@ -36,3 +36,18 @@ def test_channels_lists_reserved_and_unconfigured(tmp_path, monkeypatch):
     assert '"kling:kling-4.0"' in result.output
     assert '"unconfigured"' in result.output
     assert '"unintegrated"' in result.output
+
+def test_no_image_generation_in_video():
+    assert "image" not in main.commands
+    assert CliRunner().invoke(main, ["image", "gen", "x"]).exit_code == 2
+
+
+def test_kling_generation_requires_explicit_opt_in(monkeypatch):
+    calls = []
+    monkeypatch.setattr("chatvideo.cli._kling", lambda *args: calls.append(args))
+    args = ["kling", "gen", "rain", "--duration", "8"]
+    preview = CliRunner().invoke(main, args)
+    assert preview.exit_code == 0 and '"submitted": false' in preview.output
+    assert calls == []
+    assert CliRunner().invoke(main, args + ["--submit"]).exit_code == 0
+    assert calls == [("text_to_video", "--model", "kling-video-v4_5_preview", "--prompt", "rain", "--duration", "8")]

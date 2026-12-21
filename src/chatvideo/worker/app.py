@@ -1,4 +1,4 @@
-"""Local GPU worker: open-weight image/video models behind a tiny HTTP API.
+"""Local GPU worker: open-weight video models behind a tiny HTTP API.
 
 Runs on a GPU host (``chatvideo worker serve``). One job at a time per worker;
 pipelines load lazily and stay resident until another model is needed.
@@ -15,7 +15,6 @@ import io
 import logging
 import os
 import queue
-import tempfile
 import threading
 import time
 import traceback
@@ -33,7 +32,7 @@ log = logging.getLogger("chatvideo.worker")
 @dataclass
 class ModelDef:
     repo: str
-    kind: str  # wan-t2v | wan-i2v | wan-ti2v | qwen-image | qwen-edit
+    kind: str  # wan-t2v | wan-i2v | wan-ti2v
     capabilities: tuple[str, ...]
     fps: int = 16
     sizes: dict[str, tuple[int, int]] = field(default_factory=dict)  # resolution -> (w, h) for 16:9
@@ -46,8 +45,6 @@ MODELS: dict[str, ModelDef] = {
     "wan2.2-ti2v-5b": ModelDef("Wan-AI/Wan2.2-TI2V-5B-Diffusers", "wan-ti2v", ("t2v", "i2v"), fps=24, sizes={"480p": (832, 480), "720p": (1280, 704)}, max_frames=121),
     "wan2.1-flf2v-14b": ModelDef("Wan-AI/Wan2.1-FLF2V-14B-720P-diffusers", "wan-i2v", ("flf2v",), fps=16, sizes={"480p": (832, 480), "720p": (1280, 720)}, max_frames=81),
     "wan2.2-i2v-a14b": ModelDef("Wan-AI/Wan2.2-I2V-A14B-Diffusers", "wan-i2v", ("i2v", "flf2v"), fps=16, sizes={"480p": (832, 480), "720p": (1280, 720)}, max_frames=81),
-    "qwen-image-2512": ModelDef("Qwen/Qwen-Image-2512", "qwen-image", ("t2i",)),
-    "qwen-image-edit-2511": ModelDef("Qwen/Qwen-Image-Edit-2511", "qwen-edit", ("i2i",)),
 }
 NEGATIVE_DEFAULT = "低质量，模糊，变形，静止画面，字幕，水印，过曝，畸形的手指，杂乱背景"
 
@@ -68,7 +65,7 @@ class Engine:
         self.device = device
         self.offload = offload
         self.low_vram = low_vram  # text encoder stays on the CPU (small cards, e.g. 11 GB)
-        self.workdir = Path(workdir or tempfile.mkdtemp(prefix="chatvideo-worker-"))
+        self.workdir = Path(workdir or Path(os.environ.get("CHATARCH_HOME") or Path.home() / ".chatarch") / "chatvideo" / "worker")
         self.workdir.mkdir(parents=True, exist_ok=True)
         self.jobs: dict[str, dict[str, Any]] = {}
         self.queue: "queue.Queue[str]" = queue.Queue()
@@ -135,14 +132,6 @@ class Engine:
                     self.extra["i2v"] = WanImageToVideoPipeline.from_pipe(pipe)
                 except Exception as exc:  # pragma: no cover - depends on diffusers version
                     log.warning("TI2V image pipeline unavailable: %s", exc)
-        elif spec.kind == "qwen-image":
-            from diffusers import QwenImagePipeline
-
-            pipe = QwenImagePipeline.from_pretrained(source, torch_dtype=dtype)
-        elif spec.kind == "qwen-edit":
-            from diffusers import QwenImageEditPlusPipeline
-
-            pipe = QwenImageEditPlusPipeline.from_pretrained(source, torch_dtype=dtype)
         else:
             raise ValueError(f"unknown model kind {spec.kind}")
         if self.low_vram and spec.kind.startswith("wan"):
@@ -228,18 +217,6 @@ class Engine:
             return kwargs
 
         out = self.workdir / f"{job['id']}"
-        if spec.kind in ("qwen-image", "qwen-edit"):
-            kwargs: dict[str, Any] = {"prompt": prompt, "num_inference_steps": steps, "generator": generator, "callback_on_step_end": on_step}
-            if spec.kind == "qwen-edit":
-                kwargs["image"] = [self._image(b64) for role, b64 in images.items() if role in ("image", "reference")]
-            else:
-                w, h = {"16:9": (1664, 928), "9:16": (928, 1664), "1:1": (1328, 1328)}.get(str(params.get("ratio") or "16:9"), (1328, 1328))
-                kwargs.update(width=w, height=h, negative_prompt=params.get("negative_prompt") or " ")
-            result = pipe(**kwargs).images[0]
-            path = out.with_suffix(".png")
-            result.save(path)
-            return path, "image"
-
         from diffusers.utils import export_to_video
 
         w, h = _size_for(spec, str(params.get("resolution") or "480p"), str(params.get("ratio") or "16:9"))
@@ -293,7 +270,10 @@ class Engine:
 
 def create_worker_app(models: list[str], device: str = "cuda:0", offload: bool = False, low_vram: bool = False) -> FastAPI:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-    engine = Engine(models, device=device, offload=offload, low_vram=low_vram, workdir=Path(os.environ.get("CHATVIDEO_WORKER_DIR") or tempfile.gettempdir()) / "chatvideo-worker")
+    if not models or any(model not in MODELS for model in models):
+        raise ValueError("Select supported video models: " + ", ".join(MODELS))
+    worker_root = Path(os.environ.get("CHATVIDEO_WORKER_DIR") or Path(os.environ.get("CHATARCH_HOME") or Path.home() / ".chatarch") / "chatvideo" / "worker")
+    engine = Engine(models, device=device, offload=offload, low_vram=low_vram, workdir=worker_root / "chatvideo-worker")
     token = os.environ.get("CHATVIDEO_WORKER_TOKEN")
     app = FastAPI(title="ChatVideo worker", docs_url=None, redoc_url=None)
 

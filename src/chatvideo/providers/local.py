@@ -70,9 +70,10 @@ class LocalProvider(Provider):
         data = http_json("GET", f"{base}/v1/jobs/{job_id}", headers=self._headers(worker), timeout=10)
         status = data.get("status")
         if status == "succeeded":
-            kind = data.get("kind") or "video"
+            if data.get("kind", "video") != "video":
+                return Result(status="failed", error="本地 worker 没有返回视频")
             # The file is fetched with the worker token by the download helper below.
-            return Result(status="succeeded", outputs=[Output(kind=kind, data=self._fetch(worker, job_id), ext=data.get("ext") or (".mp4" if kind == "video" else ".png"))], usage={"seconds": data.get("seconds")})
+            return Result(status="succeeded", outputs=[Output(kind="video", data=self._fetch(worker, job_id), ext=data.get("ext") or ".mp4")], usage={"seconds": data.get("seconds")})
         if status == "failed":
             return Result(status="failed", error=data.get("error") or "本地生成失败")
         return Result(status="running", progress=data.get("progress"), poll_after=5)

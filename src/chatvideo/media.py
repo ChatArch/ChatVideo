@@ -226,13 +226,6 @@ def add_subtitles(video: Path, srt: Path, out: Path, ffmpeg: str | None = None) 
     return out, "soft"
 
 
-def demo_image(out: Path, width: int, height: int, seed: int = 0, ffmpeg: str | None = None) -> Path:
-    """Free placeholder image (gradient pattern) for the demo channel."""
-    hue = (seed * 47) % 360
-    run(["-f", "lavfi", "-i", f"gradients=s={width}x{height}:seed={seed}:speed=0", "-vf", f"hue=h={hue}", "-frames:v", "1", str(out)], ffmpeg)
-    return out
-
-
 def demo_video(out: Path, duration: float, width: int, height: int, first: Path | None = None, last: Path | None = None, seed: int = 0, ffmpeg: str | None = None) -> Path:
     """Free placeholder clip: a crossfade from first to last frame, or a moving pattern."""
     duration = max(1.0, float(duration))

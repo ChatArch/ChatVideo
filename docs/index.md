@@ -1,8 +1,16 @@
 # ChatVideo 文档
 
-ChatVideo 是 ChatArch 的图片与视频生成工作台：一个入口调用可灵、火山方舟（Seedance / Seedream）、阿里云百炼（万相 / 千问图像）、MiniMax 海螺等云端模型和本地 GPU 模型，把有序关键图串成故事板，合成一部带旁白和字幕的视频。线上实例：<https://video.public.wzhecnu.cn>。
+ChatVideo 是 ChatArch 的视频工作台：一个入口调用可灵、火山方舟（Seedance）、阿里云百炼（万相）、MiniMax 海螺等云端模型和本地 GPU 模型，把有序关键图串成故事板，合成一部带旁白和字幕的视频。线上实例：<https://video.public.wzhecnu.cn>。
 
 站点入口：<https://arch.gh.wzhecnu.cn/ChatVideo/>
+
+## 视频素材与可灵计费
+
+独立生图、改图由 [ChatImg](https://github.com/ChatArch/ChatImg) 提供，使用 `chatimg gen`，改图加 `--reference`。已有图片可直接作为首尾帧或参考图上传。旁白由 [ChatVoice](https://github.com/ChatArch/ChatVoice) 提供。
+
+- 网页创作可复制提示词后打开可灵，在官网上传素材、确认扣点、提交。工作台不会读取官网登录态，赠点适用范围以结算页为准。
+- 个人付费积分通过本机官方 CLI 使用。安装 `@klingai/cli-cn` 或 `@klingai/cli-global` 后执行 `kling login`，再用 `chatvideo kling account` 和 `chatvideo kling models` 查看账号与模型。`chatvideo kling gen "镜头缓慢推近"` 只预览命令，加 `--submit` 才提交。此渠道独立于服务器预算。
+- 开发者 API 单独计费。使用 `video gen --channel` 指定 `kling:kling-4.5-preview`（需账号有权限）、`kling:kling-4.0` 或 `kling:kling-4.0-flash`。百炼文生视频配置 `CHATVIDEO_DASHSCOPE_API_KEY`，手选 `dashscope:kling/kling-v4-video-generation`。提交前报价为估算，实际以服务商结算为准。
 
 ## 选择入口
 
@@ -10,7 +18,7 @@ ChatVideo 是 ChatArch 的图片与视频生成工作台：一个入口调用可
 
 -   **看当前命令**
 
-    `serve`、`channels`、`image gen`、`video gen`、`job`、`concat`、`worker`。
+    `serve`、`channels`、`kling`、`video gen`、`job`、`concat`、`worker`。
 
     [查看 CLI 树](cli-tree.md)
 
@@ -71,7 +79,8 @@ chatvideo --tree-brief
 | --- | --- |
 | `CHATVIDEO_HOME`、`CHATVIDEO_PUBLIC_ORIGIN`、`CHATVIDEO_LOGIN_INSTANCE` | 数据目录、ChatLogin 信任的来源、托管用户实例名。 |
 | `CHATVIDEO_ARK_API_KEY`、`CHATVIDEO_DASHSCOPE_API_KEY`、`CHATVIDEO_MINIMAX_API_KEY`、`CHATVIDEO_GEMINI_API_KEY` | 各云端服务商的密钥；另有对应的 `_API_BASE`（Gemini 除外）。 |
-| `CHATVIDEO_KLING_ACCESS_KEY`、`CHATVIDEO_KLING_SECRET_KEY`、`CHATVIDEO_KLING_API_BASE` | 可灵。 |
+| `CHATVIDEO_KLING_API_KEY` / `CHATVIDEO_KLING_API_BASE` | 可灵开发者 API，按账户选择区域。 |
+| `CHATVIDEO_CHATIMG_URL` / `CHATVIDEO_CHATVOICE_WEB_URL` | 可选的图片、语音工作台入口。 |
 | `CHATVIDEO_LOCAL_WORKERS` | 本地 worker 列表（JSON：`[{id,label,url,token}]`）。 |
 | `CHATVIDEO_CHATVOICE_URL`、`CHATVIDEO_CHATVOICE_API_KEY` | 旁白配音。 |
 | `CHATVIDEO_MONTHLY_BUDGET`、`CHATVIDEO_USER_MONTHLY_BUDGET`、`CHATVIDEO_PAID_ROLES` | 月预算（元）与可发起付费任务的角色。 |

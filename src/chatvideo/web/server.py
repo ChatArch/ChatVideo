@@ -10,6 +10,7 @@ import time
 from datetime import datetime
 from importlib import resources
 from pathlib import Path
+from urllib.parse import urlsplit
 from typing import Any
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
@@ -20,12 +21,24 @@ from chatvideo import __version__, media
 from chatvideo.catalog import CAP_LABEL, build_catalog
 from chatvideo.config import Settings
 from chatvideo.jobs import JobError, JobRunner, month_start, register_file
-from chatvideo.store import JOB_ACTIVE, Store
+from chatvideo.store import JOB_ACTIVE, Store, new_id
 from chatvideo.storyboard import Storyboard
 
 log = logging.getLogger("chatvideo.web")
 MAX_UPLOAD = 200 * 1024 * 1024
 STATIC = resources.files("chatvideo.web") / "static"
+
+
+def _web_link(value: str | None) -> str | None:
+    if value:
+        try:
+            url = urlsplit(value)
+            if (url.scheme in {"https", "http"} and url.hostname and url.username is None
+                    and not url.query and not url.fragment and not any(c.isspace() for c in value)):
+                return value
+        except ValueError:
+            pass
+    return None
 
 
 class Viewer:
@@ -147,6 +160,8 @@ def create_app(settings: Settings | None = None, *, auth=None, start_runner: boo
             "spent_month": store.spent(who.id, since), "budget_month": settings.user_monthly_budget,
             "spent_total_month": store.spent(None, since) if who.admin else None, "budget_total_month": settings.monthly_budget if who.admin else None,
             "version": __version__, "tts": board.tts.configured,
+            "chatimg_url": _web_link(settings.chatimg_url),
+            "chatvoice_url": _web_link(settings.chatvoice_web_url),
         }
 
     # --------------------------------------------------------- channels
@@ -164,11 +179,40 @@ def create_app(settings: Settings | None = None, *, auth=None, start_runner: boo
         return {"month": store.spending_by(month_start()), "all": store.spending_by(None)}
 
     # ------------------------------------------------------------- jobs
+    def quote(body: dict, who: Viewer) -> dict:
+        if not isinstance(body, dict):
+            raise JobError("需要 JSON 对象")
+        count = body.get("repeat", 1)
+        choices = body.get("channels") or [body.get("channel") or "auto"]
+        if not isinstance(count, int) or not 1 <= count <= 4:
+            raise JobError("生成数量需在 1 到 4 之间")
+        if not isinstance(choices, list) or len(choices) > 4:
+            raise JobError("最多同时选择四个通道")
+        if body.get("project_id"):
+            project_of(body["project_id"], who)
+        if body.get("shot_id"):
+            shot = store.get_shot(body["shot_id"])
+            if not shot or shot["project_id"] != body.get("project_id"):
+                raise JobError("镜头与项目不匹配")
+        items = []
+        for choice in choices:
+            spec, _, cost = runner.plan(owner=who.id, role=who.role, capability=str(body.get("capability") or ""),
+                                        params=body.get("params") or {}, inputs=body.get("inputs"), channel=choice)
+            items.append({"id": spec.channel_id, "label": spec.label, "paid": catalog.provider(spec).paid, "cost": cost})
+        total = round(sum(i["cost"] for i in items) * count, 4)
+        runner.check_budget(who.id, total)
+        return {"channels": items, "repeat": count, "total": total}
+
+    @app.post("/api/jobs/estimate")
+    async def estimate(request: Request, who: Viewer = Depends(writer)) -> dict[str, Any]:
+        return quote(await request.json(), who)
+
     @app.post("/api/jobs")
     async def create_job(request: Request, who: Viewer = Depends(writer)) -> dict[str, Any]:
         body = await request.json()
-        count = max(1, min(4, int(body.get("repeat") or 1)))
-        channels_wanted = body.get("channels") or [body.get("channel") or "auto"]
+        plan = quote(body, who)
+        count = plan["repeat"]
+        channels_wanted = [item["id"] for item in plan["channels"]]
         created = []
         try:
             for channel in channels_wanted[:4]:
@@ -233,7 +277,7 @@ def create_app(settings: Settings | None = None, *, auth=None, start_runner: boo
             project_of(project_id, who)
         out_dir = settings.data_dir / who.id / datetime.now().strftime("%Y-%m") / "uploads"
         out_dir.mkdir(parents=True, exist_ok=True)
-        dest = out_dir / f"{int(time.time() * 1000)}{ext}"
+        dest = out_dir / (new_id("input") + ext)
         size = 0
         with open(dest, "wb") as fh:
             while chunk := await file.read(1 << 20):
@@ -375,7 +419,9 @@ def create_app(settings: Settings | None = None, *, auth=None, start_runner: boo
         values = {key: body[key] for key in ("prompt", "narration", "duration", "first_asset", "last_asset", "clip_asset", "link_next") if key in body}
         for slot in ("first_asset", "last_asset", "clip_asset"):
             if values.get(slot):
-                own(store.get_asset(values[slot]), who, "素材")
+                asset = own(store.get_asset(values[slot]), who, "素材")
+                if asset["kind"] not in (("video", "final") if slot == "clip_asset" else ("image",)):
+                    raise JobError("镜头素材类型不匹配")
         if "link_next" in values:
             values["link_next"] = 1 if values["link_next"] else 0
         return store.update_shot(shot_id, **values)
@@ -410,6 +456,10 @@ def create_app(settings: Settings | None = None, *, auth=None, start_runner: boo
     async def project_compose(project_id: str, request: Request, who: Viewer = Depends(writer)) -> dict[str, Any]:
         project_of(project_id, who)
         body = await request.json()
+        if body.get("music_asset"):
+            music = own(store.get_asset(body["music_asset"]), who, "配乐")
+            if music["kind"] != "audio":
+                raise JobError("配乐必须为音频素材")
         try:
             job = board.compose(project_id, owner=who.id, transition=body.get("transition") or "fade", narration=bool(body.get("narration", True)), subtitles=bool(body.get("subtitles", True)), voice=body.get("voice"), music_asset=body.get("music_asset"))
         except JobError as exc:

@@ -1,8 +1,16 @@
 # ChatVideo Documentation
 
-ChatVideo is ChatArch's image and video generation workbench: one entry point to Kling, Volcengine Ark (Seedance / Seedream), Alibaba Cloud DashScope (Wan / Qwen-Image), MiniMax Hailuo and local GPU models. It turns ordered keyframes into a storyboard and composes one narrated, subtitled video. Hosted instance: <https://video.public.wzhecnu.cn>.
+ChatVideo is ChatArch's video workbench: one entry point to Kling, Volcengine Ark (Seedance), Alibaba Cloud DashScope (Wan), MiniMax Hailuo and local GPU models. It turns ordered keyframes into a storyboard and composes one narrated, subtitled video. Hosted instance: <https://video.public.wzhecnu.cn>.
 
 Site entry: <https://arch.gh.wzhecnu.cn/ChatVideo/>
+
+## Video inputs and billing
+
+Generate or edit stills separately with [ChatImg](https://github.com/ChatArch/ChatImg) (`chatimg gen`, `--reference` for edits). Upload existing images as frames or references. [ChatVoice](https://github.com/ChatArch/ChatVoice) handles narration.
+
+- For the consumer website, copy your prompt and finish in Kling. Upload frames there and check the price before submitting. The workbench does not read the browser session.
+- For personal paid credits, install the official `@klingai/cli-cn` or `@klingai/cli-global`, then run `kling login`, `chatvideo kling account` and `chatvideo kling models`. `chatvideo kling gen "slow dolly in"` previews a local command. Adding `--submit` spends personal paid credits outside server budgets. Gift credits may have different eligibility.
+- The server uses a separately billed developer API. Select `kling:kling-4.5-preview` (subject to access), `kling:kling-4.0` or `kling:kling-4.0-flash` with `video gen --channel`. For Bailian text-to-video, configure `CHATVIDEO_DASHSCOPE_API_KEY` and select `dashscope:kling/kling-v4-video-generation`. This route requires explicit selection. Quotes are estimates. The provider determines final charges.
 
 ## Choose An Entry Point
 
@@ -10,7 +18,7 @@ Site entry: <https://arch.gh.wzhecnu.cn/ChatVideo/>
 
 -   **See The Commands**
 
-    `serve`, `channels`, `image gen`, `video gen`, `job`, `concat`, `worker`.
+    `serve`, `channels`, `kling`, `video gen`, `job`, `concat`, `worker`.
 
     [Open the CLI tree](cli-tree.md)
 
@@ -71,7 +79,8 @@ Configuration is managed by ChatEnv (config name `chatvideo`); the service reads
 | --- | --- |
 | `CHATVIDEO_HOME`, `CHATVIDEO_PUBLIC_ORIGIN`, `CHATVIDEO_LOGIN_INSTANCE` | Data directory, origin trusted by ChatLogin, managed-users instance name. |
 | `CHATVIDEO_ARK_API_KEY`, `CHATVIDEO_DASHSCOPE_API_KEY`, `CHATVIDEO_MINIMAX_API_KEY`, `CHATVIDEO_GEMINI_API_KEY` | Provider keys; each has a matching `_API_BASE` (except Gemini). |
-| `CHATVIDEO_KLING_ACCESS_KEY`, `CHATVIDEO_KLING_SECRET_KEY`, `CHATVIDEO_KLING_API_BASE` | Kling. |
+| `CHATVIDEO_KLING_API_KEY` / `CHATVIDEO_KLING_API_BASE` | Kling developer API. Use the matching region. |
+| `CHATVIDEO_CHATIMG_URL` / `CHATVIDEO_CHATVOICE_WEB_URL` | Optional workbench links. |
 | `CHATVIDEO_LOCAL_WORKERS` | Local workers (JSON: `[{id,label,url,token}]`). |
 | `CHATVIDEO_CHATVOICE_URL`, `CHATVIDEO_CHATVOICE_API_KEY` | Narration. |
 | `CHATVIDEO_MONTHLY_BUDGET`, `CHATVIDEO_USER_MONTHLY_BUDGET`, `CHATVIDEO_PAID_ROLES` | Monthly caps (CNY) and roles allowed to start paid jobs. |

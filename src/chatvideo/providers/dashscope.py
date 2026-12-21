@@ -1,26 +1,31 @@
-"""Alibaba Bailian / DashScope: Wan video (async) and Qwen-Image / Wan image (sync).
+"""Alibaba Bailian / DashScope video generation (Wan and explicit Kling).
 
-Docs (read 2026-12-18): POST /services/aigc/video-generation/video-synthesis with
-X-DashScope-Async: enable, GET /tasks/{id}; images POST
-/services/aigc/multimodal-generation/generation. Needs a pay-as-you-go key;
-the Token Plan key ChatVoice uses is a different product.
+Requires a pay-as-you-go key. For Kling, authorize the model in Bailian and
+use its Beijing endpoint. Local image files stay private on this route.
 """
 
 from __future__ import annotations
 
+from urllib.parse import quote
+
+from chatvideo.models import bailian_kling_specs, dashscope_specs
 from chatvideo.providers.base import JobContext, Output, Provider, ProviderError, Result, http_json
 
-QWEN_SIZES = {"16:9": "1664*928", "9:16": "928*1664", "1:1": "1328*1328", "4:3": "1472*1104", "3:4": "1104*1472", "21:9": "1984*848"}
+_KLING = {spec.model: spec for spec in bailian_kling_specs()}
+_WAN = {spec.model: spec for spec in dashscope_specs() if spec.integrated}
+_KLING_MODES = {"720p": "std", "1080p": "pro", "4k": "4k"}
 
 
 class DashScopeProvider(Provider):
     id = "dashscope"
-    label = "阿里云百炼（万相 / 千问图像）"
+    label = "阿里云百炼（万相 / 可灵）"
 
     def configured(self) -> bool:
         return bool(self.settings.dashscope_key)
 
     def _headers(self, async_: bool = False) -> dict[str, str]:
+        if not self.configured():
+            raise ProviderError("请先配置百炼 API Key", kind="auth")
         headers = {"Authorization": f"Bearer {self.settings.dashscope_key}"}
         if async_:
             headers["X-DashScope-Async"] = "enable"
@@ -30,33 +35,36 @@ class DashScopeProvider(Provider):
         return self.settings.dashscope_base.rstrip("/") + path
 
     def submit(self, ctx: JobContext) -> Result:
-        if ctx.capability in ("t2i", "i2i"):
-            return self._image(ctx)
-        return self._video(ctx)
+        if ctx.model in _KLING:
+            spec = _KLING[ctx.model]
+            if ctx.capability not in spec.capabilities or ctx.inputs:
+                raise ProviderError("百炼可灵通道仅支持文生视频", kind="invalid")
+            p = spec.clean_params(ctx.params)
+            reason = spec.validation_error(ctx.capability, p)
+            if reason:
+                raise ProviderError(reason, kind="invalid")
+            parameters = {
+                "mode": _KLING_MODES[p["resolution"]],
+                "aspect_ratio": p["ratio"],
+                "duration": p["duration"],
+                "watermark": False,
+            }
+            if "audio" in p:
+                parameters["audio"] = p["audio"]
+            body = {"model": ctx.model, "input": {"prompt": spec.prompt(p)}, "parameters": parameters}
+        elif ctx.model in _WAN and ctx.capability in _WAN[ctx.model].capabilities:
+            body = self._wan_request(ctx)
+        else:
+            raise ProviderError("该百炼模型不支持此类视频任务", kind="invalid")
+        data = http_json("POST", self._url("/services/aigc/video-generation/video-synthesis"), headers=self._headers(True), body=body)
+        output = data.get("output") if isinstance(data, dict) else None
+        task_id = output.get("task_id") if isinstance(output, dict) else None
+        if not task_id:
+            raise ProviderError("百炼没有返回任务号，请检查模型授权与北京地域的端点配置")
+        return Result(status="running", upstream_id=str(task_id), progress=0.05, poll_after=15)
 
-    def _image(self, ctx: JobContext) -> Result:
-        p = ctx.params
-        content = [{"image": item.data_url()} for item in ctx.inputs if item.role in ("image", "reference")]
-        content.append({"text": ctx.prompt})
-        params = {"n": max(1, min(4, int(p.get("n") or 1))), "watermark": False, "prompt_extend": bool(p.get("prompt_extend", True))}
-        if not any(item.role == "image" for item in ctx.inputs):
-            params["size"] = QWEN_SIZES.get(str(p.get("ratio") or "16:9"), "1328*1328")
-        if p.get("negative_prompt"):
-            params["negative_prompt"] = p["negative_prompt"]
-        body = {"model": ctx.model, "input": {"messages": [{"role": "user", "content": content}]}, "parameters": params}
-        data = http_json("POST", self._url("/services/aigc/multimodal-generation/generation"), headers=self._headers(), body=body, timeout=300)
-        if data.get("code"):
-            raise ProviderError(f"{data.get('code')}: {data.get('message')}", kind="upstream")
-        outputs = []
-        for choice in (data.get("output") or {}).get("choices") or []:
-            for part in (choice.get("message") or {}).get("content") or []:
-                if part.get("image"):
-                    outputs.append(Output(kind="image", url=part["image"]))
-        if not outputs:
-            return Result(status="failed", error="百炼没有返回图片")
-        return Result(status="succeeded", outputs=outputs, usage=data.get("usage") or {})
-
-    def _video(self, ctx: JobContext) -> Result:
+    @staticmethod
+    def _wan_request(ctx: JobContext) -> dict:
         p = ctx.params
         model = ctx.model
         resolution = str(p.get("resolution") or "720P").upper()
@@ -79,20 +87,21 @@ class DashScopeProvider(Provider):
             inp["last_frame_url"] = last.data_url() if last else None
         else:
             inp["img_url"] = first.data_url() if first else None
-        body = {"model": model, "input": inp, "parameters": parameters}
-        data = http_json("POST", self._url("/services/aigc/video-generation/video-synthesis"), headers=self._headers(True), body=body)
-        task_id = (data.get("output") or {}).get("task_id")
-        if not task_id:
-            raise ProviderError(f"{data.get('code')}: {data.get('message')}")
-        return Result(status="running", upstream_id=task_id, progress=0.05, poll_after=15)
+        return {"model": model, "input": inp, "parameters": parameters}
 
     def poll(self, ctx: JobContext) -> Result:
-        data = http_json("GET", self._url(f"/tasks/{ctx.upstream_id}"), headers=self._headers())
-        out = data.get("output") or {}
+        data = http_json("GET", self._url("/tasks/" + quote(str(ctx.upstream_id), safe="")), headers=self._headers())
+        out = data.get("output") if isinstance(data, dict) else None
+        if not isinstance(out, dict) or str(out.get("task_id", ctx.upstream_id)) != ctx.upstream_id:
+            raise ProviderError("百炼未返回指定任务")
         status = out.get("task_status")
         if status == "SUCCEEDED":
             url = out.get("video_url")
-            return Result(status="succeeded", outputs=[Output(kind="video", url=url, ext=".mp4")], usage=data.get("usage") or {}) if url else Result(status="failed", error="没有视频地址")
+            if not url:
+                return Result(status="failed", error="没有视频地址")
+            return Result(status="succeeded", outputs=[Output(kind="video", url=url, ext=".mp4")], usage=data.get("usage") or {})
         if status in ("FAILED", "CANCELED", "UNKNOWN"):
-            return Result(status="failed", error=f"{status}: {out.get('code', '')} {out.get('message', '')}".strip())
+            return Result(status="failed", error=f"百炼任务状态 {status}，请在百炼控制台查看详情")
+        if status not in ("PENDING", "RUNNING"):
+            raise ProviderError("百炼返回的任务状态异常")
         return Result(status="running", poll_after=15, progress=0.15 if status == "PENDING" else None)

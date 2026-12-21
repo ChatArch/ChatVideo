@@ -14,15 +14,23 @@
 
 # ChatVideo
 
-ChatArch image and video generation workbench: one entry point to several cloud models and local GPU models, with a storyboard that turns keyframes into one narrated, subtitled video.
+ChatArch video workbench: one entry point to several cloud models and local GPU models, with a storyboard that turns keyframes into one narrated, subtitled video.
+
+## Video inputs and billing
+
+Generate or edit stills separately with [ChatImg](https://github.com/ChatArch/ChatImg) (`chatimg gen`, `--reference` for edits). Upload existing images as frames or references. [ChatVoice](https://github.com/ChatArch/ChatVoice) handles narration.
+
+- For the consumer website, copy your prompt and finish in Kling. Upload frames there and check the price before submitting. The workbench does not read the browser session.
+- For personal paid credits, install the official `@klingai/cli-cn` or `@klingai/cli-global`, then run `kling login`, `chatvideo kling account` and `chatvideo kling models`. `chatvideo kling gen "slow dolly in"` previews a local command. Adding `--submit` spends personal paid credits outside server budgets. Gift credits may have different eligibility.
+- The server uses a separately billed developer API. Select `kling:kling-4.5-preview` (subject to access), `kling:kling-4.0` or `kling:kling-4.0-flash` with `video gen --channel`. For Bailian text-to-video, configure `CHATVIDEO_DASHSCOPE_API_KEY` and select `dashscope:kling/kling-v4-video-generation`. This route requires explicit selection. Quotes are estimates. The provider determines final charges.
 
 ## Features
 
-- Capabilities: text-to-image, image edit, text-to-video, image-to-video, first/last-frame video, reference-image video.
-- Cloud channels: Kling, Volcengine Ark (Seedance / Seedream), Alibaba Cloud DashScope (Wan / Qwen-Image), MiniMax Hailuo; Gemini is registered but not integrated yet.
-- Local channels: diffusers on a GPU host running Wan 2.1 / 2.2 and Qwen-Image models.
+- Capabilities: text-to-video, image-to-video, first/last-frame video, reference-image video.
+- Cloud channels: Kling, Volcengine Ark (Seedance), Alibaba Cloud DashScope (Wan), MiniMax Hailuo; Gemini is registered but not integrated yet.
+- Local channels: diffusers on a GPU host running Wan 2.1 / 2.2 models.
 - Demo channels: free ffmpeg placeholders, for tests and previews only.
-- Web app (`chatvideo serve`): Home, Image, Video, Storyboard, Library and Channels pages; a job dock updated over SSE; monthly budgets and paid roles; accounts managed by ChatLogin.
+- Web app (`chatvideo serve`): Video, Storyboard, Library and Channels pages; a job dock updated over SSE; monthly budgets and paid roles; accounts managed by ChatLogin.
 - Storyboard: shots linked by first/last frames, in two modes — keyframe mode (each shot generated on its own, neighbours share the boundary frame) and relay mode (a clip's last frame becomes the next shot's first frame). Composition supports crossfade, ChatVoice narration, subtitles and background music.
 - CLI: generation, job inspection, clip concatenation, and launching the web app and the GPU worker.
 
@@ -40,7 +48,7 @@ Configure channels first, then check their state:
 
 ```bash
 chatvideo channels
-chatvideo image gen "an orange cat running in the rain" --out cat.png
+chatimg gen "an orange cat running in the rain" --output cat.png
 chatvideo video gen "slow push-in" --first cat.png --out clip.mp4
 chatvideo serve --port 18095
 ```
@@ -79,7 +87,8 @@ Configuration is managed by ChatEnv (config name `chatvideo`); the service reads
 | `CHATVIDEO_LOGIN_INSTANCE` | ChatLogin managed-users instance name. |
 | `CHATVIDEO_ARK_API_KEY` / `_API_BASE` | Volcengine Ark. |
 | `CHATVIDEO_DASHSCOPE_API_KEY` / `_API_BASE` | Alibaba Cloud DashScope. |
-| `CHATVIDEO_KLING_ACCESS_KEY` / `_SECRET_KEY` / `_API_BASE` | Kling. |
+| `CHATVIDEO_KLING_API_KEY` / `CHATVIDEO_KLING_API_BASE` | Kling developer API. Use the matching region. |
+| `CHATVIDEO_CHATIMG_URL` / `CHATVIDEO_CHATVOICE_WEB_URL` | Optional workbench links. |
 | `CHATVIDEO_MINIMAX_API_KEY` / `_API_BASE` | MiniMax. |
 | `CHATVIDEO_GEMINI_API_KEY` | Gemini (reserved). |
 | `CHATVIDEO_LOCAL_WORKERS` | Local workers, JSON: `[{id,label,url,token}]`. |
