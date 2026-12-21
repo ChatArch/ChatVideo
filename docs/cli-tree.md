@@ -20,6 +20,7 @@ chatvideo
 │   └── show <JOB-ID>  # One job with its outputs.
 ├── kling  # Local Kling account via the official CLI (separate from developer API keys).
 │   ├── account  # Show membership and usable credits for the signed-in CLI account.
+│   ├── collect [TASKS...] [--manifest MANIFEST] [--out OUT] [--poll POLL] [--no-watermark]  # Collect existing Kling videos by generation ID or SHOT=ID without submitting jobs.
 │   ├── gen <PROMPT> [--first FIRST] [--last LAST] [--model MODEL] [--duration DURATION] [--submit]  # Prepare or submit a video using the local paid account, outside server budgets.
 │   └── models  # Show account-specific model and parameter availability.
 ├── serve [--host HOST] [--port PORT]  # Run the web app (ChatLogin accounts, jobs, storyboard).
@@ -45,6 +46,7 @@ chatvideo
 │   └── show  # One job with its outputs.
 ├── kling  # Local Kling account via the official CLI (separate from developer API keys).
 │   ├── account  # Show membership and usable credits for the signed-in CLI account.
+│   ├── collect  # Collect existing Kling videos by generation ID or SHOT=ID without submitting jobs.
 │   ├── gen  # Prepare or submit a video using the local paid account, outside server budgets.
 │   └── models  # Show account-specific model and parameter availability.
 ├── serve  # Run the web app (ChatLogin accounts, jobs, storyboard).
@@ -62,6 +64,7 @@ chatvideo
 | `serve` | 启动网站（ChatLogin 账号、任务、故事板），默认 `127.0.0.1:18095`。 |
 | `channels` | 列出通道及其状态、价格说明；`--capability` 按能力筛选，`--json` 输出 JSON。 |
 | `kling account / models / gen` | 本机个人账号。仅 `gen --submit` 提交付费任务。 |
+| `kling collect` | 按镜号收取个人 CLI 已有视频，重跑时校验下载记录。 |
 | `video gen` | 文生视频；`--first` 为图生视频，`--first` + `--last` 为首尾帧，`--ref` 可重复，为参考图生视频。 |
 | `job list` / `job show` | 查看最近任务与单个任务的输出。 |
 | `concat` | 把本地多个片段拼成一个 mp4，统一尺寸、帧率和音频，可选淡入淡出转场。 |

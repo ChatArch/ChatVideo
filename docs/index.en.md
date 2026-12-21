@@ -16,6 +16,19 @@ Generate or edit stills separately with [ChatImg](https://github.com/ChatArch/Ch
 - For personal paid credits, install the official `@klingai/cli-cn` or `@klingai/cli-global`, then run `kling login`, `chatvideo kling account` and `chatvideo kling models`. `chatvideo kling gen "slow dolly in"` previews a local command. Adding `--submit` spends personal paid credits outside server budgets. Gift credits may have different eligibility.
 - The server uses a separately billed developer API. Select `kling:kling-4.5-preview` (subject to access), `kling:kling-4.0` or `kling:kling-4.0-flash` with `video gen --channel`. For Bailian text-to-video, configure `CHATVIDEO_DASHSCOPE_API_KEY` and select `dashscope:kling/kling-v4-video-generation`. This route requires explicit selection. Quotes are estimates. The provider determines final charges.
 
+### Collect Kling videos in batches
+
+Sign in with the official local Kling CLI and keep the `generationId` returned by each generation. This command calls only `kling query_tasks`. It does not submit, upscale or regenerate tasks, and needs no developer API key. Website filenames and ChatVideo job IDs cannot replace generation IDs.
+
+```bash
+chatvideo kling collect 01=ID_A 02=ID_B --out takes --poll 60 --no-watermark
+chatvideo kling collect --manifest shots.json --out takes --poll 60 --no-watermark
+```
+
+The examples are equivalent with a UTF-8 `shots.json` containing `{"01":"ID_A","02":"ID_B"}`. Bare IDs get a directory derived from the ID hash. The default is one sweep. After the sweep, `--poll` waits 0–3600 seconds per pending task, excluding transfer time. With `--no-watermark`, every work must have the official watermark-free URL. The entire shot is withheld if the field disappears. This checks the provider response, so visually check the final cut too.
+
+Each completed shot gets a directory with numbered videos such as `takes/01/01.mp4` and a `receipt.json`. Reruns verify the task digest, file sizes and SHA-256 before skipping saved shots. Use a new shot name or output directory for conflicts or changed files. JSON reports relative paths and per-shot status. An incomplete batch returns nonzero and keeps successful shots. Repeat the same command after `pending` or `timeout`.
+
 ## Choose An Entry Point
 
 <div class="grid cards" markdown>
