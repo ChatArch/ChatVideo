@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import json
-import sys
-import time
+import shutil
+import subprocess
 from pathlib import Path
 
 import click
@@ -32,14 +32,14 @@ def _print(data) -> None:
 
 
 def _upload(settings, store, path: Path, owner: str) -> str:
-    import shutil
     from datetime import datetime
 
     from chatvideo.jobs import register_file
+    from chatvideo.store import new_id
 
     dest_dir = settings.data_dir / owner / datetime.now().strftime("%Y-%m") / "uploads"
     dest_dir.mkdir(parents=True, exist_ok=True)
-    dest = dest_dir / f"{int(time.time() * 1000)}{path.suffix.lower()}"
+    dest = dest_dir / (new_id("input") + path.suffix.lower())
     shutil.copyfile(path, dest)
     return register_file(store, settings, dest, owner=owner, label=path.name)["id"]
 
@@ -58,6 +58,8 @@ def _run_job(capability: str, prompt: str, channel: str, params: dict, inputs: l
     from chatvideo.jobs import JobError
 
     settings, store, catalog, runner = _runtime()
+    if not owner or Path(owner).name != owner or owner in (".", ".."):
+        raise click.BadParameter("invalid owner")
     resolved = [{"asset_id": _input(settings, store, value, owner), "role": role} for role, value in inputs]
     try:
         job = runner.enqueue(owner=owner, role="owner", capability=capability, params={"prompt": prompt, **params}, inputs=resolved, channel=channel)
@@ -75,8 +77,6 @@ def _run_job(capability: str, prompt: str, channel: str, params: dict, inputs: l
         asset = store.get_asset(asset_id)
         src = settings.data_dir / asset["path"]
         if out:
-            import shutil
-
             out.parent.mkdir(parents=True, exist_ok=True)
             target = out if len(job["outputs"]) == 1 else out.with_name(f"{out.stem}-{len(paths)}{src.suffix}")
             shutil.copyfile(src, target)
@@ -116,7 +116,7 @@ def with_common(fn):
 @add_tree_option(renderer_options={"root_name": "chatvideo"})
 @click.pass_context
 def main(ctx: click.Context) -> None:
-    """ChatVideo: image and video generation workbench."""
+    """ChatVideo: video generation and storyboard workbench."""
     if ctx.invoked_subcommand is None:
         click.echo(ctx.get_help())
 
@@ -132,7 +132,7 @@ def serve(host: str, port: int) -> None:
 
 
 @main.command()
-@click.option("--capability", "-c", help="Only channels serving this capability (t2i, i2i, t2v, i2v, flf2v, ref2v).")
+@click.option("--capability", "-c", help="Only channels serving this capability (t2v, i2v, flf2v, ref2v).")
 @click.option("--json", "as_json", is_flag=True, help="Print JSON.")
 def channels(capability: str | None, as_json: bool) -> None:
     """List channels: configured, reserved, price notes."""
@@ -149,21 +149,6 @@ def channels(capability: str | None, as_json: bool) -> None:
 
 
 @main.group()
-def image() -> None:
-    """Image generation."""
-
-
-@image.command("gen")
-@click.argument("prompt")
-@click.option("--edit", "edit_src", help="Source image (asset id or file) to edit; switches to i2i.")
-@with_common
-def image_gen(prompt: str, edit_src: str | None, channel: str, param: tuple[str, ...], owner: str, no_wait: bool, out: Path | None) -> None:
-    """Text-to-image, or image editing with --edit."""
-    inputs = [("image", edit_src)] if edit_src else []
-    _run_job("i2i" if edit_src else "t2i", prompt, channel, _kv(param), inputs, owner, not no_wait, out)
-
-
-@main.group()
 def video() -> None:
     """Video generation."""
 
@@ -176,6 +161,12 @@ def video() -> None:
 @with_common
 def video_gen(prompt: str, first: str | None, last: str | None, refs: tuple[str, ...], channel: str, param: tuple[str, ...], owner: str, no_wait: bool, out: Path | None) -> None:
     """Text, first-frame, first+last-frame or reference video."""
+    if last and not first:
+        raise click.UsageError("--last requires --first")
+    if refs and (first or last):
+        raise click.UsageError("Use either --ref or --first/--last")
+    if not prompt.strip() and not (refs or first):
+        raise click.UsageError("Provide a prompt or an image")
     inputs: list[tuple[str, str]] = []
     if refs:
         capability = "ref2v"
@@ -189,6 +180,56 @@ def video_gen(prompt: str, first: str | None, last: str | None, refs: tuple[str,
     else:
         capability = "t2v"
     _run_job(capability, prompt, channel, _kv(param), inputs, owner, not no_wait, out)
+
+
+@main.group()
+def kling() -> None:
+    """Local Kling account via the official CLI (separate from developer API keys)."""
+
+
+def _kling(*args: str) -> None:
+    binary = shutil.which("kling")
+    if not binary:
+        raise click.ClickException("Install @klingai/cli-cn or @klingai/cli-global and run kling login first.")
+    result = subprocess.run([binary, *args], check=False)
+    if result.returncode:
+        raise click.ClickException(f"Kling CLI exited with status {result.returncode}")
+
+
+@kling.command("account")
+def kling_account() -> None:
+    """Show membership and usable credits for the signed-in CLI account."""
+    _kling("account")
+
+
+@kling.command("models")
+def kling_models() -> None:
+    """Show account-specific model and parameter availability."""
+    _kling("who_am_i")
+
+
+@kling.command("gen")
+@click.argument("prompt")
+@click.option("--first", type=click.Path(exists=True, dir_okay=False, resolve_path=True))
+@click.option("--last", type=click.Path(exists=True, dir_okay=False, resolve_path=True))
+@click.option("--model", default="kling-video-v4_5_preview", show_default=True)
+@click.option("--duration", type=click.IntRange(3, 45), default=5, show_default=True)
+@click.option("--submit", is_flag=True, help="Spend personal paid credits. Without this flag only previews the arguments.")
+def kling_gen(prompt: str, first: str | None, last: str | None, model: str, duration: int, submit: bool) -> None:
+    """Prepare or submit a video using the local paid account, outside server budgets."""
+    if not prompt.strip() or not model.startswith("kling-video-"):
+        raise click.UsageError("Provide a prompt and a Kling video model from kling models")
+    if last and not first:
+        raise click.UsageError("--last requires --first")
+    args = ["image_to_video" if first else "text_to_video", "--model", model, "--prompt", prompt, "--duration", str(duration)]
+    if first:
+        args.extend(["--image", first])
+    if last:
+        args.extend(["--tailImage", last])
+    if not submit:
+        _print({"command": ["kling", *args], "billing": "personal paid credits", "submitted": False})
+        return
+    _kling(*args)
 
 
 @main.group()

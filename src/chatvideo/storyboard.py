@@ -78,6 +78,23 @@ class Storyboard:
         targets = [index for index, shot in enumerate(shots) if (only is None or shot["id"] in only) and (redo or not shot.get("clip_asset"))]
         if not targets:
             raise JobError("所有镜头都已有片段；勾选“重新生成”可覆盖")
+        # Check the entire board before clearing any previously selected clips.
+        total = 0.0
+        for step, index in enumerate(targets):
+            shot = shots[index]
+            capability, inputs = plan_shot(self.store, project, shots, index)
+            if step and mode == "chain":
+                # Its new first frame does not exist yet. Check channel support now,
+                # validate the actual extracted frame when the previous shot finishes.
+                has_end = shot.get("last_asset") or (shot.get("link_next") and index+1 < len(shots) and shots[index+1].get("first_asset"))
+                capability = "flf2v" if has_end else "i2v"
+                spec, clean = self.runner.resolve(role, capability, self._shot_params(base, project, shot), channel)
+                total += spec.estimate(capability, clean)
+            else:
+                _, _, cost = self.runner.plan(owner=owner, role=role, capability=capability,
+                    params=self._shot_params(base, project, shot), inputs=inputs, channel=channel)
+                total += cost
+        self.runner.check_budget(owner, total)
         if redo:
             for index in targets:
                 self.store.update_shot(shots[index]["id"], clip_asset=None)
@@ -89,17 +106,17 @@ class Storyboard:
             jobs.append(self._enqueue_shot(project, shots, index, owner=owner, role=role, channel=channel, base=base, group=group))
         return jobs
 
+    @staticmethod
+    def _shot_params(base, project, shot):
+        prompt = " ".join(part for part in (shot.get("prompt"), project.get("style")) if part)
+        return {**base, "prompt": prompt, "duration": shot.get("duration") or base.get("duration") or 5}
+
     def _enqueue_shot(self, project, shots, index, *, owner, role, channel, base, group) -> dict[str, Any]:
         shot = shots[index]
         capability, inputs = plan_shot(self.store, project, shots, index)
-        prompt = " ".join(part for part in (shot.get("prompt"), project.get("style")) if part)
-        params = {**base, "prompt": prompt, "duration": shot.get("duration") or base.get("duration") or 5}
-        chosen = channel
-        if chosen and chosen != "auto":
-            spec = self.runner.catalog.get(chosen)
-            if spec and capability not in spec.capabilities:
-                chosen = None  # this model cannot do the needed mode; fall back to auto for the shot
-        return self.runner.enqueue(owner=owner, role=role, capability=capability, params=params, inputs=inputs, channel=chosen, project_id=project["id"], shot_id=shot["id"], group_id=group)
+        return self.runner.enqueue(owner=owner, role=role, capability=capability,
+            params=self._shot_params(base, project, shot), inputs=inputs, channel=channel,
+            project_id=project["id"], shot_id=shot["id"], group_id=group)
 
     def _start_chain_step(self, project_id: str) -> dict[str, Any]:
         state = self._chains[project_id]

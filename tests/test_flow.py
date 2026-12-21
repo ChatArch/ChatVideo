@@ -30,7 +30,7 @@ class FakeAuth:
 
 @pytest.fixture()
 def client(tmp_path):
-    settings = Settings.from_env(home=tmp_path, demo_channels=True, ark_key=None, kling_access=None, dashscope_key=None, minimax_key=None, local_workers=None, chatvoice_key=None)
+    settings = Settings.from_env(home=tmp_path, demo_channels=True, ark_key=None, kling_key=None, kling_access=None, dashscope_key=None, minimax_key=None, local_workers=None, chatvoice_key=None)
     app = create_app(settings, auth=FakeAuth())
     with TestClient(app) as c:
         c.headers.update({"x-test-user": "alice", "x-test-role": "owner"})
@@ -51,12 +51,28 @@ def test_requires_login(client):
     assert client.get("/api/me", headers={"x-test-user": ""}).status_code == 401
 
 
-def test_image_then_video_then_storyboard_and_compose(client):
-    job = client.post("/api/jobs", json={"capability": "t2i", "channel": "demo:demo-image", "params": {"prompt": "sunrise", "n": 2}}).json()["jobs"][0]
-    job = wait(client, job["id"])
-    assert job["status"] == "succeeded", job
-    images = job["output_assets"]
-    assert len(images) == 2 and images[0]["kind"] == "image"
+def test_video_boundary_and_quote(client):
+    assert client.post("/api/jobs", json={"capability": "t2i"}).status_code == 400
+    assert client.post("/api/jobs", json={"capability": "i2i"}).status_code == 400
+    assert {i["id"] for i in client.get("/api/channels").json()["capabilities"]} == {"t2v", "i2v", "flf2v", "ref2v"}
+    payload = {"capability": "t2v", "params": {"prompt": "dawn"}, "channels": ["auto"], "repeat": 2}
+    quote = client.post("/api/jobs/estimate", json=payload)
+    assert quote.status_code == 200
+    assert quote.json()["channels"][0]["id"] == "demo:demo-video"
+    assert quote.json()["total"] == 0
+    assert client.get("/api/jobs").json()["jobs"] == []
+    assert client.post("/api/jobs/estimate", json={**payload, "repeat": 5}).status_code == 400
+
+
+def test_video_with_uploaded_frames_then_storyboard_and_compose(client):
+    from chatvideo.media import run
+    images = []
+    for color in ("red", "blue"):
+        source = client.app.state.settings.home / (color + ".png")
+        run(["-f", "lavfi", "-i", f"color={color}:size=64x64", "-frames:v", "1", str(source)])
+        r = client.post("/api/assets", files={"file": (source.name, source.read_bytes(), "image/png")})
+        assert r.status_code == 200
+        images.append(r.json())
     assert client.get(images[0]["url"]).status_code == 200
 
     clip = client.post("/api/jobs", json={"capability": "flf2v", "channels": ["auto"], "params": {"prompt": "dawn", "duration": 3}, "inputs": [{"asset_id": images[0]["id"], "role": "first_frame"}, {"asset_id": images[1]["id"], "role": "last_frame"}]}).json()["jobs"][0]
@@ -112,3 +128,27 @@ def test_users_only_see_their_own(client):
     client.post("/api/projects", json={"name": "alice project"})
     bob = client.get("/api/projects", headers={"x-test-user": "bob", "x-test-role": "user"}).json()
     assert bob["projects"] == []
+
+def test_invalid_story_channel_preserves_current_clip(client):
+    project = client.post("/api/projects", json={"shots":["scene"]}).json()
+    pid = project["id"]
+    shot = client.get(f"/api/projects/{pid}").json()["shots"][0]
+    store = client.app.state.store
+    store.update_shot(shot["id"], clip_asset="old")
+    res = client.post(f"/api/projects/{pid}/generate", json={"channel":"missing:model", "redo":True})
+    assert res.status_code == 400
+    assert store.get_shot(shot["id"])["clip_asset"] == "old"
+    assert not store.list_jobs(None)
+
+
+def test_dashboard_links_and_budget_reservation(client):
+    settings = client.app.state.settings
+    settings.chatimg_url = "https://images.example.org/"
+    settings.chatvoice_web_url = "https://user:secret@example.org"
+    data = client.get("/api/me").json()
+    assert data["chatimg_url"] == settings.chatimg_url and data["chatvoice_url"] is None
+    from chatvideo.jobs import JobError
+    client.app.state.store.create_job(owner="alice", channel="test", capability="t2v", cost=99)
+    settings.user_monthly_budget = 100
+    with pytest.raises(JobError):
+        client.app.state.runner.check_budget("alice", 2)

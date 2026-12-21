@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "ChatVideo"
 dynamic = ["version"]
-description = "ChatArch image and video generation workbench: Kling, Seedance, Wan and local GPU models, storyboard and composition."
+description = "ChatArch video generation workbench: Kling, Seedance, Wan and local GPU models, storyboard and composition."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
@@ -16,7 +16,7 @@ dependencies = [
     "imageio-ffmpeg>=0.5,<1.0",
 ]
 authors = [{name = "ChatArch", email = "rex@chatarch.org"}]
-keywords = ["chatvideo", "chatarch", "cli", "video-generation", "text-to-image", "image-to-video"]
+keywords = ["chatvideo", "chatarch", "cli", "video-generation", "text-to-video", "image-to-video"]
 classifiers = [
     "Programming Language :: Python :: 3",
     "Operating System :: OS Independent",

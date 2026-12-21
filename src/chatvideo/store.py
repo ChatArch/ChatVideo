@@ -311,6 +311,16 @@ class Store:
         return resumed
 
     # ledger ---------------------------------------------------------------
+    def committed(self, owner: str | None, since: float) -> float:
+        """Include outstanding reservations when checking the available budget."""
+        where = "((status='succeeded' AND finished_at >= ?) OR status IN ('queued','submitting','running','downloading'))"
+        values: tuple = (since,)
+        if owner is not None:
+            where += " AND owner = ?"
+            values += (owner,)
+        row = self._one(f"SELECT COALESCE(SUM(cost),0) AS total FROM jobs WHERE {where}", values)
+        return float(row["total"])
+
     def spent(self, owner: str | None = None, since: float | None = None) -> float:
         clauses, args = ["status = 'succeeded'"], []
         if owner is not None:

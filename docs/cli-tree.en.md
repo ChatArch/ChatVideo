@@ -15,11 +15,13 @@ chatvideo
 ├── --tree-brief  # Print the registered CLI tree without parameter signatures and exit.
 ├── channels [--capability CAPABILITY] [--json]  # List channels: configured, reserved, price notes.
 ├── concat <CLIPS...> [--out OUT] [--ratio RATIO] [--transition TRANSITION]  # Join local clips into one mp4 (normalised size, fps and audio).
-├── image  # Image generation.
-│   └── gen <PROMPT> [--edit EDIT-SRC] [--channel CHANNEL] [--param PARAM] [--owner OWNER] [--no-wait] [--out OUT]  # Text-to-image, or image editing with --edit.
 ├── job  # Inspect jobs.
 │   ├── list [--limit LIMIT]  # Recent jobs.
 │   └── show <JOB-ID>  # One job with its outputs.
+├── kling  # Local Kling account via the official CLI (separate from developer API keys).
+│   ├── account  # Show membership and usable credits for the signed-in CLI account.
+│   ├── gen <PROMPT> [--first FIRST] [--last LAST] [--model MODEL] [--duration DURATION] [--submit]  # Prepare or submit a video using the local paid account, outside server budgets.
+│   └── models  # Show account-specific model and parameter availability.
 ├── serve [--host HOST] [--port PORT]  # Run the web app (ChatLogin accounts, jobs, storyboard).
 ├── video  # Video generation.
 │   └── gen [PROMPT] [--first FIRST] [--last LAST] [--ref REFS] [--channel CHANNEL] [--param PARAM] [--owner OWNER] [--no-wait] [--out OUT]  # Text, first-frame, first+last-frame or reference video.
@@ -38,11 +40,13 @@ chatvideo
 ├── --tree-brief  # Print the registered CLI tree without parameter signatures and exit.
 ├── channels  # List channels: configured, reserved, price notes.
 ├── concat  # Join local clips into one mp4 (normalised size, fps and audio).
-├── image  # Image generation.
-│   └── gen  # Text-to-image, or image editing with --edit.
 ├── job  # Inspect jobs.
 │   ├── list  # Recent jobs.
 │   └── show  # One job with its outputs.
+├── kling  # Local Kling account via the official CLI (separate from developer API keys).
+│   ├── account  # Show membership and usable credits for the signed-in CLI account.
+│   ├── gen  # Prepare or submit a video using the local paid account, outside server budgets.
+│   └── models  # Show account-specific model and parameter availability.
 ├── serve  # Run the web app (ChatLogin accounts, jobs, storyboard).
 ├── video  # Video generation.
 │   └── gen  # Text, first-frame, first+last-frame or reference video.
@@ -57,7 +61,7 @@ chatvideo
 | --- | --- |
 | `serve` | Start the web app (ChatLogin accounts, jobs, storyboard); default `127.0.0.1:18095`. |
 | `channels` | List channels with their state and price notes; `--capability` filters, `--json` prints JSON. |
-| `image gen` | Text-to-image; with `--edit` and a source image it edits instead. |
+| `kling account / models / gen` | Personal CLI. Only `gen --submit` submits a paid task. |
 | `video gen` | Text-to-video; `--first` makes image-to-video, `--first` + `--last` first/last-frame video, repeatable `--ref` reference video. |
 | `job list` / `job show` | Recent jobs, and one job with its outputs. |
 | `concat` | Join local clips into one mp4 with normalised size, frame rate and audio; optional crossfade. |

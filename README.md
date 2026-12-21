@@ -2,15 +2,23 @@
 
 [英文版](README.en.md) | [简体中文](README.md)
 
-ChatArch 的图片与视频生成工作台：一个入口调用多家云端模型和本地 GPU 模型，把关键图串成故事板，合成一部带旁白和字幕的视频。
+ChatArch 的视频工作台：一个入口调用多家云端模型和本地 GPU 模型，把关键图串成故事板，合成一部带旁白和字幕的视频。
+
+## 视频素材与可灵计费
+
+独立生图、改图由 [ChatImg](https://github.com/ChatArch/ChatImg) 提供，使用 `chatimg gen`，改图加 `--reference`。已有图片可直接作为首尾帧或参考图上传。旁白由 [ChatVoice](https://github.com/ChatArch/ChatVoice) 提供。
+
+- 网页创作可复制提示词后打开可灵，在官网上传素材、确认扣点、提交。工作台不会读取官网登录态，赠点适用范围以结算页为准。
+- 个人付费积分通过本机官方 CLI 使用。安装 `@klingai/cli-cn` 或 `@klingai/cli-global` 后执行 `kling login`，再用 `chatvideo kling account` 和 `chatvideo kling models` 查看账号与模型。`chatvideo kling gen "镜头缓慢推近"` 只预览命令，加 `--submit` 才提交。此渠道独立于服务器预算。
+- 开发者 API 单独计费。使用 `video gen --channel` 指定 `kling:kling-4.5-preview`（需账号有权限）、`kling:kling-4.0` 或 `kling:kling-4.0-flash`。百炼文生视频配置 `CHATVIDEO_DASHSCOPE_API_KEY`，手选 `dashscope:kling/kling-v4-video-generation`。提交前报价为估算，实际以服务商结算为准。
 
 ## 功能
 
-- 能力：文生图、改图、文生视频、图生视频、首尾帧视频、参考图生视频。
-- 云端通道：可灵（Kling）、火山方舟（Seedance / Seedream）、阿里云百炼（万相 / 千问图像）、MiniMax 海螺；Gemini 已登记，尚未接入。
-- 本地通道：GPU 主机上用 diffusers 运行 Wan 2.1 / 2.2 与 Qwen-Image 系列。
+- 能力：文生视频、图生视频、首尾帧视频、参考图生视频。
+- 云端通道：可灵（Kling）、火山方舟（Seedance）、阿里云百炼（万相）、MiniMax 海螺；Gemini 已登记，尚未接入。
+- 本地通道：GPU 主机上用 diffusers 运行 Wan 2.1 / 2.2。
 - 演示通道：免费的 ffmpeg 占位通道，只用于测试和预览。
-- 网站（`chatvideo serve`）：首页、图片、视频、故事板、素材库、模型通道；任务面板通过 SSE 实时更新；按月预算、付费角色限制；账号由 ChatLogin 管理。
+- 网站（`chatvideo serve`）：视频创作、故事板、素材库、模型通道；任务面板通过 SSE 实时更新；按月预算、付费角色限制；账号由 ChatLogin 管理。
 - 故事板：镜头用首尾帧相连，两种出片方式——关键帧模式（各镜头独立生成，相邻镜头共用边界帧）和接力模式（上一段的尾帧作为下一段的首帧）；合成时支持淡入淡出、ChatVoice 旁白、字幕和背景音乐。
 - CLI：生成、查看任务、拼接片段、启动网站和 GPU worker。
 
@@ -28,7 +36,7 @@ chatvideo --tree-brief
 
 ```bash
 chatvideo channels
-chatvideo image gen "一只在雨中奔跑的橘猫" --out cat.png
+chatimg gen "一只在雨中奔跑的橘猫" --output cat.png
 chatvideo video gen "镜头缓慢推近" --first cat.png --out clip.mp4
 chatvideo serve --port 18095
 ```
@@ -67,7 +75,8 @@ chatvideo worker serve --models wan2.2-ti2v-5b --device cuda:0
 | `CHATVIDEO_LOGIN_INSTANCE` | ChatLogin 托管用户实例名。 |
 | `CHATVIDEO_ARK_API_KEY` / `_API_BASE` | 火山方舟。 |
 | `CHATVIDEO_DASHSCOPE_API_KEY` / `_API_BASE` | 阿里云百炼。 |
-| `CHATVIDEO_KLING_ACCESS_KEY` / `_SECRET_KEY` / `_API_BASE` | 可灵。 |
+| `CHATVIDEO_KLING_API_KEY` / `CHATVIDEO_KLING_API_BASE` | 可灵开发者 API，按账户选择区域。 |
+| `CHATVIDEO_CHATIMG_URL` / `CHATVIDEO_CHATVOICE_WEB_URL` | 可选的图片、语音工作台入口。 |
 | `CHATVIDEO_MINIMAX_API_KEY` / `_API_BASE` | MiniMax。 |
 | `CHATVIDEO_GEMINI_API_KEY` | Gemini（预留）。 |
 | `CHATVIDEO_LOCAL_WORKERS` | 本地 worker 列表，JSON：`[{id,label,url,token}]`。 |

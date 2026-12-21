@@ -13,13 +13,12 @@ from pathlib import Path
 from typing import Any
 
 from chatvideo import media
-from chatvideo.catalog import Catalog, ModelSpec
+from chatvideo.catalog import Catalog, ModelSpec, VIDEO_CAPS, REQUIRED_INPUTS
 from chatvideo.providers.base import InputFile, JobContext, Output, ProviderError, Result, download, guess_ext
 from chatvideo.store import JOB_ACTIVE, Store
 
 log = logging.getLogger("chatvideo.jobs")
 
-ROLE_FOR_INPUT = ("first_frame", "last_frame", "reference", "image", "audio", "video")
 
 
 class JobError(ValueError):
@@ -60,6 +59,7 @@ class JobRunner:
         self.per_provider = per_provider
         self.tick = tick
         self.events = Events()
+        self._admission = threading.RLock()
         self._pool = ThreadPoolExecutor(max_workers=16, thread_name_prefix="chatvideo-job")
         self._inflight: dict[str, str] = {}  # job id -> provider id
         self._next_poll: dict[str, float] = {}
@@ -84,8 +84,13 @@ class JobRunner:
             self._thread.join(timeout=5)
         self._pool.shutdown(wait=False, cancel_futures=True)
 
-    def enqueue(self, *, owner: str, role: str, capability: str, params: dict[str, Any], inputs: list[dict[str, str]] | None = None, channel: str | None = None, project_id: str | None = None, shot_id: str | None = None, group_id: str | None = None) -> dict[str, Any]:
-        inputs = inputs or []
+    def resolve(self, role: str, capability: str, params: dict, channel: str | None) -> tuple[ModelSpec, dict]:
+        """Validate a route even before the preceding shot has produced a frame."""
+        if channel in (None, "", "auto") and role not in self.settings.paid_roles:
+            channel = next((m.channel_id for m in self.catalog.usable(capability)
+                            if not self.catalog.provider(m).paid), None)
+            if not channel:
+                raise JobError("没有可用的免费通道", 403)
         spec = self.catalog.pick(capability, channel)
         if spec is None:
             raise JobError(f"没有可用的通道：{capability}" + (f" / {channel}" if channel else ""))
@@ -95,35 +100,70 @@ class JobRunner:
             raise JobError(f"{spec.label} 未配置密钥")
         if capability not in spec.capabilities:
             raise JobError(f"{spec.label} 不支持 {capability}")
-        clean = spec.clean_params(params)
+        try:
+            clean = spec.clean_params({k: v for k, v in params.items() if not k.startswith("_")})
+        except (ValueError, TypeError, OverflowError) as exc:
+            raise JobError("模型参数无效") from exc
+        if capability == "t2v" and not str(clean.get("prompt") or "").strip():
+            raise JobError("请输入视频描述")
+        if error := spec.validation_error(capability, clean):
+            raise JobError(error)
+        if self.catalog.provider(spec).paid and role not in self.settings.paid_roles:
+            raise JobError("没有此通道的付费权限", 403)
+        return spec, clean
+
+    def plan(self, *, owner: str, role: str, capability: str, params: dict, inputs: list | None = None, channel: str | None = None) -> tuple[ModelSpec, dict, float]:
+        """Resolve the same channel, inputs and cost for preview and submission."""
+        if capability not in VIDEO_CAPS:
+            raise JobError("请选择视频生成任务；独立图片生成和编辑请使用 ChatImg")
+        inputs = inputs or []
+        if not isinstance(inputs, list) or not all(isinstance(item, dict) for item in inputs):
+            raise JobError("素材格式错误")
+        if not isinstance(params, dict) or not isinstance(channel, (str, type(None))):
+            raise JobError("无效的通道或参数")
+        spec, clean = self.resolve(role, capability, params, channel)
+        if len(inputs) > (spec.max_refs if capability == "ref2v" else len(REQUIRED_INPUTS[capability])):
+            raise JobError("输入素材数量超出通道限制")
         for item in inputs:
-            asset = self.store.get_asset(item.get("asset_id", ""))
+            if not isinstance(item.get("asset_id"), str):
+                raise JobError("素材编号无效")
+            asset = self.store.get_asset(item["asset_id"])
             if asset is None:
                 raise JobError(f"素材不存在：{item.get('asset_id')}")
             if role not in ("owner", "admin") and asset["owner"] != owner:
                 raise JobError("不能使用别人的素材", 403)
-            if item.get("role") not in ROLE_FOR_INPUT:
+            if asset["kind"] != "image":
+                raise JobError("首帧、尾帧和参考图必须是图片")
+            if item.get("role") not in REQUIRED_INPUTS[capability]:
                 raise JobError(f"未知的输入角色：{item.get('role')}")
         missing = spec.missing_inputs(capability, inputs)
         if missing:
             raise JobError(f"{spec.label} 还需要：{missing}")
         cost = spec.estimate(capability, clean)
-        provider = self.catalog.provider(spec)
-        if provider.paid:
-            if role not in self.settings.paid_roles:
-                raise JobError("付费通道只对管理员开放", 403)
-            since = month_start()
-            if self.store.spent(owner, since) + cost > self.settings.user_monthly_budget:
-                raise JobError(f"超出本月个人预算（{self.settings.user_monthly_budget:g} 元）", 402)
-            if self.store.spent(None, since) + cost > self.settings.monthly_budget:
-                raise JobError(f"超出本月总预算（{self.settings.monthly_budget:g} 元）", 402)
-        job = self.store.create_job(
-            owner=owner, capability=capability, channel=spec.channel_id, params=clean,
-            inputs=[{"asset_id": item["asset_id"], "role": item["role"]} for item in inputs],
-            project_id=project_id, shot_id=shot_id, cost=cost, group_id=group_id,
-        )
-        self.events.bump()
-        return job
+        return spec, clean, cost
+
+    def check_budget(self, owner: str, cost: float) -> None:
+        if cost <= 0:
+            return
+        since = month_start()
+        if self.store.committed(owner, since) + cost > self.settings.user_monthly_budget:
+            raise JobError(f"超出本月个人预算（{self.settings.user_monthly_budget:g} 元）", 402)
+        if self.store.committed(None, since) + cost > self.settings.monthly_budget:
+            raise JobError(f"超出本月总预算（{self.settings.monthly_budget:g} 元）", 402)
+
+    def enqueue(self, *, owner: str, role: str, capability: str, params: dict[str, Any], inputs: list[dict[str, str]] | None = None, channel: str | None = None, project_id: str | None = None, shot_id: str | None = None, group_id: str | None = None) -> dict[str, Any]:
+        inputs = inputs or []
+        spec, clean, cost = self.plan(owner=owner, role=role, capability=capability, params=params,
+                                      inputs=inputs, channel=channel)
+        with self._admission:
+            self.check_budget(owner, cost)
+            job = self.store.create_job(
+                owner=owner, capability=capability, channel=spec.channel_id, params=clean,
+                inputs=[{"asset_id": item["asset_id"], "role": item["role"]} for item in inputs],
+                project_id=project_id, shot_id=shot_id, cost=cost, group_id=group_id,
+            )
+            self.events.bump()
+            return job
 
     def cancel(self, job_id: str) -> dict[str, Any] | None:
         job = self.store.get_job(job_id)
@@ -299,19 +339,16 @@ class JobRunner:
         self.events.bump()
 
     def _after_success(self, job: dict[str, Any], assets: list[dict[str, Any]]) -> None:
-        """Attach a finished clip/keyframe to its storyboard shot."""
+        """Attach a finished clip to its storyboard shot."""
         shot_id = job.get("shot_id")
         if not shot_id:
             return
         shot = self.store.get_shot(shot_id)
         if shot is None:
             return
-        target = (job.get("params") or {}).get("_shot_slot")
         first = assets[0]
         if first["kind"] == "video" and not shot.get("clip_asset"):
             self.store.update_shot(shot_id, clip_asset=first["id"])
-        elif first["kind"] == "image" and target in ("first_asset", "last_asset") and not shot.get(target):
-            self.store.update_shot(shot_id, **{target: first["id"]})
 
     def _fail(self, job: dict[str, Any], message: str, kind: str) -> None:
         self.store.update_job(job["id"], status="failed", error=f"[{kind}] {message}"[:1000], finished_at=time.time(), cost=0)
