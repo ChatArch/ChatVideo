@@ -58,6 +58,17 @@ CREATE TABLE IF NOT EXISTS assets (
     starred INTEGER NOT NULL DEFAULT 0,
     created_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS review_markers (
+    id TEXT PRIMARY KEY,
+    asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+    reviewer TEXT NOT NULL,
+    time_ms INTEGER NOT NULL CHECK(time_ms >= 0),
+    note TEXT NOT NULL DEFAULT '',
+    drawing TEXT NOT NULL DEFAULT '[]',
+    resolved INTEGER NOT NULL DEFAULT 0,
+    created_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS review_timeline ON review_markers(asset_id, reviewer, time_ms, created_at);
 CREATE TABLE IF NOT EXISTS jobs (
     id TEXT PRIMARY KEY,
     owner TEXT NOT NULL,
@@ -89,7 +100,11 @@ CREATE INDEX IF NOT EXISTS shots_project ON shots(project_id, position);
 JOB_ACTIVE = ("queued", "submitting", "running", "downloading")
 JOB_DONE = ("succeeded", "failed", "cancelled")
 
-_JSON_FIELDS = {"settings", "inputs", "params", "outputs"}
+_JSON_FIELDS = {"settings", "inputs", "params", "outputs", "drawing"}
+
+
+class MarkerLimit(ValueError):
+    """A review timeline has reached its storage limit."""
 
 
 def new_id(prefix: str) -> str:
@@ -105,6 +120,8 @@ def _row(row: sqlite3.Row | None) -> dict[str, Any] | None:
             data[key] = json.loads(data[key] or "null")
         except ValueError:
             data[key] = None
+    if "resolved" in data:
+        data["resolved"] = bool(data["resolved"])
     return data
 
 
@@ -260,6 +277,58 @@ class Store:
     def delete_asset(self, asset_id: str) -> None:
         with self.tx() as conn:
             conn.execute("DELETE FROM assets WHERE id = ?", (asset_id,))
+
+    # Private review timelines. Administrators also annotate under their own user ID.
+    def list_markers(self, asset_id: str, reviewer: str) -> list[dict[str, Any]]:
+        return self._all(
+            "SELECT id, time_ms, note, drawing, resolved FROM review_markers "
+            "WHERE asset_id = ? AND reviewer = ? ORDER BY time_ms, created_at, id",
+            (asset_id, reviewer),
+        )
+
+    def save_marker(self, asset_id: str, reviewer: str, changes: dict[str, Any],
+                    marker_id: str | None = None) -> dict[str, Any] | None:
+        """Create or partially update one marker, keeping edits and limits atomic."""
+        lookup = ("SELECT id, time_ms, note, drawing, resolved FROM review_markers "
+                  "WHERE asset_id = ? AND reviewer = ? AND id = ?")
+        with self.tx() as conn:
+            key = (asset_id, reviewer, marker_id or new_id("mrk"))
+            if marker_id is None:
+                if not conn.execute("SELECT 1 FROM assets WHERE id = ?", (asset_id,)).fetchone():
+                    return None
+                marker = {"id": key[2], "note": "", "drawing": [], "resolved": False}
+            else:
+                marker = _row(conn.execute(lookup, key).fetchone())
+                if marker is None:
+                    return None
+            marker.update({field: changes[field] for field in ("time_ms", "note", "drawing", "resolved") if field in changes})
+            drawing = json.dumps(marker["drawing"], separators=(",", ":"), allow_nan=False)
+            # Bound both the number and total payload returned by the non-paginated list.
+            count, used = conn.execute(
+                "SELECT COUNT(*), COALESCE(SUM(length(CAST(note AS BLOB)) + length(drawing)), 0) "
+                "FROM review_markers WHERE asset_id = ? AND reviewer = ? AND id != ?", key,
+            ).fetchone()
+            if count >= 500 or used + len(marker["note"].encode()) + len(drawing) > 4 * 1024 * 1024:
+                raise MarkerLimit("当前视频的个人标记已达 500 条或总计 4 MiB，请先删减标记。")
+            values = (marker["time_ms"], marker["note"], drawing, marker["resolved"])
+            if marker_id is None:
+                conn.execute(
+                    "INSERT INTO review_markers (asset_id, reviewer, id, time_ms, note, drawing, resolved, created_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?)", (*key, *values, time.time()),
+                )
+            else:
+                conn.execute(
+                    "UPDATE review_markers SET time_ms = ?, note = ?, drawing = ?, resolved = ? "
+                    "WHERE asset_id = ? AND reviewer = ? AND id = ?", (*values, *key),
+                )
+            return marker
+
+    def delete_marker(self, asset_id: str, reviewer: str, marker_id: str) -> bool:
+        with self.tx() as conn:
+            return conn.execute(
+                "DELETE FROM review_markers WHERE asset_id = ? AND reviewer = ? AND id = ?",
+                (asset_id, reviewer, marker_id),
+            ).rowcount == 1
 
     # jobs -----------------------------------------------------------------
     def create_job(self, *, check: Callable[[], None] | None = None, **values: Any) -> dict[str, Any]:

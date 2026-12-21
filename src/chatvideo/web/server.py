@@ -6,14 +6,16 @@ import asyncio
 import json
 import logging
 import mimetypes
+import re
 import time
 from datetime import datetime
+from functools import lru_cache
 from importlib import resources
 from pathlib import Path
 from urllib.parse import urlsplit
 from typing import Any
 
-from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
@@ -21,12 +23,63 @@ from chatvideo import __version__, media
 from chatvideo.catalog import CAP_LABEL, build_catalog
 from chatvideo.config import Settings
 from chatvideo.jobs import JobError, JobRunner, month_start, register_file
-from chatvideo.store import JOB_ACTIVE, Store, new_id
+from chatvideo.store import JOB_ACTIVE, MarkerLimit, Store, new_id
 from chatvideo.storyboard import Storyboard
 
 log = logging.getLogger("chatvideo.web")
 MAX_UPLOAD = 200 * 1024 * 1024
+MAX_MARKER_BODY = 256 * 1024
+PRIVATE = {"Cache-Control": "private, no-store", "Vary": "Cookie"}
 STATIC = resources.files("chatvideo.web") / "static"
+
+
+def _check_time(asset: dict[str, Any], value: int) -> None:
+    duration = asset.get("duration")
+    end = round(duration * 1000) if duration else 86_400_000
+    if type(value) is not int or not 0 <= value <= end:
+        raise HTTPException(400, "请使用视频时长内的整数毫秒。")
+
+
+async def _marker_body(request: Request, asset: dict[str, Any], *, creating: bool) -> dict[str, Any]:
+    """Bound JSON before decoding strokes. Only accept normalized coordinates."""
+    if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
+        raise HTTPException(415, "请使用 JSON。")
+    raw = bytearray()
+    async for chunk in request.stream():
+        if len(raw) + len(chunk) > MAX_MARKER_BODY:
+            raise HTTPException(413, "单条标记不能超过 256 KiB。")
+        raw.extend(chunk)
+    try:
+        body = json.loads(raw)
+    except (ValueError, RecursionError):
+        raise HTTPException(400, "标记格式无效。") from None
+    if (not isinstance(body, dict) or not body or body.keys() - {"time_ms", "note", "drawing", "resolved"}
+            or (creating and "time_ms" not in body)):
+        raise HTTPException(400, "标记缺少时间或包含未知字段。")
+    if "time_ms" in body:
+        _check_time(asset, body["time_ms"])
+    note = body.get("note", "")
+    if not isinstance(note, str) or len(note) > 4000 or re.search(r"[\ud800-\udfff]", note):
+        raise HTTPException(400, "备注必须是 4000 字符以内的有效文本。")
+    if not isinstance(body.get("resolved", False), bool):
+        raise HTTPException(400, "处理状态必须是布尔值。")
+    drawing = body.get("drawing", [])
+    if not isinstance(drawing, list) or len(drawing) > 64:
+        raise HTTPException(400, "每个标记最多绘制 64 条线。")
+    count = 0
+    for stroke in drawing:
+        if (not isinstance(stroke, dict) or set(stroke) != {"color", "points"}
+                or not isinstance(stroke["color"], str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", stroke["color"])):
+            raise HTTPException(400, "画笔颜色须为 #RRGGBB。")
+        points = stroke["points"]
+        if not isinstance(points, list) or not points or count + len(points) > 4096:
+            raise HTTPException(400, "每条线至少一个点，每个标记总计最多 4096 个点。")
+        count += len(points)
+        for point in points:
+            if (not isinstance(point, list) or len(point) != 2
+                    or any(type(v) not in (int, float) or not 0 <= v <= 1 for v in point)):
+                raise HTTPException(400, "坐标必须为 0 到 1 之间的两个数。")
+    return body
 
 
 def _web_link(value: str | None) -> str | None:
@@ -111,6 +164,33 @@ def create_app(settings: Settings | None = None, *, auth=None, start_runner: boo
     def project_of(project_id: str, who: Viewer) -> dict[str, Any]:
         return own(store.get_project(project_id), who, "项目")
 
+    def review_video(asset_id: str, who: Viewer) -> dict[str, Any]:
+        asset = own(store.get_asset(asset_id), who, "素材")
+        if asset["kind"] not in {"video", "final"}:
+            raise HTTPException(400, "审片仅支持视频素材。")
+        return asset
+
+    # A bounded, process-local cache. Authorization precedes every lookup, including hits.
+    preview_slots = asyncio.Semaphore(2)
+
+    def video_source(asset: dict[str, Any]) -> tuple[Path, int, int]:
+        try:
+            src = (settings.data_dir / asset["path"]).resolve(strict=True)
+            if not src.is_relative_to(settings.data_dir.resolve()) or not src.is_file():
+                raise HTTPException(404, "找不到视频文件。")
+            stat = src.stat()
+            return src, stat.st_size, stat.st_mtime_ns
+        except (OSError, RuntimeError):
+            raise HTTPException(404, "找不到视频文件。") from None
+
+    @lru_cache(maxsize=128)
+    def fps(source: tuple[Path, int, int]) -> float | None:
+        return media.review_fps(source[0], settings.ffmpeg)
+
+    @lru_cache(maxsize=32)
+    def preview(source: tuple[Path, int, int], time_ms: int, width: int) -> bytes:
+        return media.review_frame(source[0], time_ms, width, settings.ffmpeg)
+
     def asset_view(asset: dict[str, Any]) -> dict[str, Any]:
         item = dict(asset)
         item["url"] = f"/files/{asset['id']}"
@@ -139,6 +219,19 @@ def create_app(settings: Settings | None = None, *, auth=None, start_runner: boo
         except HTTPException:
             return RedirectResponse("/auth/?next=/", status_code=303)
         return HTMLResponse((STATIC / "index.html").read_text(encoding="utf-8"))
+
+    @app.get("/review/{asset_id}", response_class=HTMLResponse)
+    async def review_page(asset_id: str, request: Request) -> Response:
+        if not re.fullmatch(r"[a-zA-Z0-9_-]{1,128}", asset_id):
+            raise HTTPException(404)
+        try:
+            who = await viewer(request)
+        except HTTPException as error:
+            if error.status_code != 401:
+                raise
+            return RedirectResponse(f"/auth/?next=/review/{asset_id}", status_code=303, headers=PRIVATE)
+        review_video(asset_id, who)
+        return HTMLResponse((STATIC / "index.html").read_text(encoding="utf-8"), headers=PRIVATE)
 
     @app.get("/static/{name}")
     async def static(name: str) -> Response:
@@ -301,9 +394,18 @@ def create_app(settings: Settings | None = None, *, auth=None, start_runner: boo
         return {"assets": [asset_view(item) for item in items]}
 
     @app.get("/api/assets/{asset_id}")
-    async def asset_detail(asset_id: str, who: Viewer = Depends(viewer)) -> dict[str, Any]:
+    async def asset_detail(asset_id: str, response: Response, who: Viewer = Depends(viewer)) -> dict[str, Any]:
         asset = own(store.get_asset(asset_id), who, "素材")
+        response.headers.update(PRIVATE)
         item = asset_view(asset)
+        if asset["kind"] in {"video", "final"}:
+            try:
+                source = video_source(asset)
+            except HTTPException:
+                item["fps"] = None
+            else:
+                async with preview_slots:
+                    item["fps"] = await run_in_threadpool(fps, source)
         job = store.get_job(asset["job_id"]) if asset.get("job_id") else None
         item["job"] = job_view(job) if job else None
         item["inputs_assets"] = [asset_view(a) for a in (store.get_asset(i) for i in asset.get("inputs") or []) if a]
@@ -328,7 +430,58 @@ def create_app(settings: Settings | None = None, *, auth=None, start_runner: boo
             if rel and (settings.data_dir / rel).exists():
                 (settings.data_dir / rel).rename(trash / Path(rel).name)
         store.delete_asset(asset_id)
+        preview.cache_clear()
+        fps.cache_clear()
         return {"ok": True}
+
+    @app.get("/api/assets/{asset_id}/markers")
+    async def list_markers(asset_id: str, who: Viewer = Depends(viewer)) -> Response:
+        review_video(asset_id, who)
+        return JSONResponse({"markers": store.list_markers(asset_id, who.id)}, headers=PRIVATE)
+
+    async def save_marker(asset_id: str, request: Request, who: Viewer, marker_id: str | None = None) -> Response:
+        asset = review_video(asset_id, who)
+        changes = await _marker_body(request, asset, creating=marker_id is None)
+        try:
+            marker = store.save_marker(asset_id, who.id, changes, marker_id)
+        except MarkerLimit as exc:
+            raise HTTPException(409, str(exc)) from None
+        if marker is None:
+            raise HTTPException(404, "找不到标记或视频。")
+        return JSONResponse(marker, headers=PRIVATE)
+
+    @app.post("/api/assets/{asset_id}/markers")
+    async def create_marker(asset_id: str, request: Request, who: Viewer = Depends(writer)) -> Response:
+        return await save_marker(asset_id, request, who)
+
+    @app.patch("/api/assets/{asset_id}/markers/{marker_id}")
+    async def edit_marker(asset_id: str, marker_id: str, request: Request, who: Viewer = Depends(writer)) -> Response:
+        return await save_marker(asset_id, request, who, marker_id)
+
+    @app.delete("/api/assets/{asset_id}/markers/{marker_id}")
+    async def delete_marker(asset_id: str, marker_id: str, who: Viewer = Depends(writer)) -> dict[str, bool]:
+        review_video(asset_id, who)
+        if not store.delete_marker(asset_id, who.id, marker_id):
+            raise HTTPException(404, "找不到标记。")
+        return {"ok": True}
+
+    @app.get("/api/assets/{asset_id}/frame.jpg")
+    async def review_frame(asset_id: str, time_ms: int = Query(ge=0), width: int = Query(320, ge=64, le=640),
+                           who: Viewer = Depends(viewer)) -> Response:
+        asset = review_video(asset_id, who)
+        _check_time(asset, time_ms)
+        async with preview_slots:
+            source = video_source(asset)
+            duration = asset.get("duration")
+            if duration and time_ms >= duration * 1000 - 1000:
+                rate = await run_in_threadpool(fps, source)
+                if rate:
+                    time_ms = min(time_ms, max(0, int(duration * 1000 - 1000 / rate)))
+            try:
+                image = await run_in_threadpool(preview, source, time_ms, width)
+            except media.MediaError:
+                raise HTTPException(422, "无法读取视频帧。") from None
+        return Response(image, media_type="image/jpeg", headers=PRIVATE)
 
     @app.post("/api/assets/{asset_id}/frame")
     async def asset_frame(asset_id: str, request: Request, who: Viewer = Depends(writer)) -> dict[str, Any]:
@@ -349,14 +502,15 @@ def create_app(settings: Settings | None = None, *, auth=None, start_runner: boo
         path = settings.data_dir / asset["path"]
         if not path.exists():
             raise HTTPException(404, "文件已不存在")
-        return FileResponse(path, media_type=asset["mime"], filename=path.name, content_disposition_type="inline")
+        return FileResponse(path, media_type=asset["mime"], filename=path.name, content_disposition_type="inline",
+                            headers=PRIVATE)
 
     @app.get("/files/{asset_id}/thumb")
     async def thumb(asset_id: str, who: Viewer = Depends(viewer)) -> FileResponse:
         asset = own(store.get_asset(asset_id), who, "素材")
         if not asset.get("thumb"):
             raise HTTPException(404)
-        return FileResponse(settings.data_dir / asset["thumb"], media_type="image/jpeg")
+        return FileResponse(settings.data_dir / asset["thumb"], media_type="image/jpeg", headers=PRIVATE)
 
     # --------------------------------------------------------- projects
     @app.get("/api/projects")
