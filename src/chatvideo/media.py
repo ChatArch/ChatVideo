@@ -6,6 +6,7 @@ import json
 import re
 import shutil
 import subprocess
+from fractions import Fraction
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Iterable
@@ -98,6 +99,74 @@ def thumbnail(src: Path, out: Path, width: int = 480, ffmpeg: str | None = None)
     except MediaError:
         run(["-i", str(src), "-frames:v", "1", "-vf", f"scale={width}:-2", "-q:v", "4", str(out)], ffmpeg)
     return out
+
+
+def _review_input(src: Path) -> list[str]:
+    # Only read supported local containers. Never follow a playlist or a network URL.
+    container = {".mp4": "mov", ".mov": "mov", ".webm": "matroska"}.get(src.suffix.lower())
+    if not container:
+        raise MediaError("Unsupported video container")
+    return ["-protocol_whitelist", "file", "-f", container, "-i", str(src)]
+
+
+def review_fps(src: Path, ffmpeg: str | None = None) -> float | None:
+    """Best-effort frame rate for both old and newly registered assets."""
+    try:
+        ffprobe = shutil.which("ffprobe")
+        if ffprobe:
+            result = subprocess.run(
+                [ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries",
+                 "stream=avg_frame_rate,r_frame_rate", "-of", "json", *_review_input(src)],
+                capture_output=True, timeout=4,
+            )
+            stream = (json.loads(result.stdout).get("streams") or [{}])[0]
+            for field in ("avg_frame_rate", "r_frame_rate"):
+                try:
+                    rate = float(Fraction(stream.get(field, "0")))
+                except (ValueError, ZeroDivisionError, OverflowError):
+                    continue
+                if 0 < rate <= 1000:
+                    return rate
+        else:
+            result = subprocess.run(
+                [ffmpeg_bin(ffmpeg), "-nostdin", "-hide_banner", *_review_input(src)],
+                capture_output=True, timeout=4,
+            )
+            match = re.search(rb"Video:.*?([\d.]+) fps\b", result.stderr)
+            if match and 0 < float(match[1]) <= 1000:
+                return float(match[1])
+    except (OSError, ValueError, subprocess.TimeoutExpired, MediaError):
+        pass
+    return None
+
+
+def review_frame(src: Path, time_ms: int, width: int, ffmpeg: str | None = None) -> bytes:
+    """Seek on input and pipe one bounded JPEG. No files or new assets are created."""
+    if not 64 <= width <= 640 or time_ms < 0:
+        raise MediaError("Invalid frame parameters")
+    output = ["-map", "0:v:0", "-an", "-sn", "-dn", "-frames:v", "1",
+              "-vf", f"scale={width}:960:force_original_aspect_ratio=decrease,setsar=1",
+              "-c:v", "mjpeg", "-threads", "1", "-q:v", "4", "-f", "image2pipe", "pipe:1"]
+    # Frame times are rounded to milliseconds, e.g. 1/24 s becomes 42 ms.
+    # Near EOF a seek can land just after the last frame, including on clips with an audio tail.
+    for offset in (0.0005, 0.1):
+        start = max(0.0, time_ms / 1000 - offset)
+        try:
+            result = subprocess.run(
+                [ffmpeg_bin(ffmpeg), "-nostdin", "-v", "error", "-threads", "1", "-filter_threads", "1",
+                 "-ss", f"{start:.6f}", *_review_input(src), *output],
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=8,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise MediaError("Frame extraction unavailable") from exc
+        if result.returncode:
+            break
+        data = result.stdout
+        if data.startswith(b"\xff\xd8") and data.endswith(b"\xff\xd9"):
+            return data
+        if not start:
+            break
+    raise MediaError("Frame unavailable")
 
 
 def last_frame(video: Path, out: Path, ffmpeg: str | None = None) -> Path:
