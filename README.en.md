@@ -16,6 +16,8 @@
 
 ChatArch video workbench: one entry point to several cloud models and local GPU models, with a storyboard that turns keyframes into one narrated, subtitled video.
 
+[Choose a model and verify GPU support](docs/models.en.md)
+
 ## Video review
 
 Open Review on a video or final in the Library or Storyboard, or switch videos in the review workspace. A direct link at `/review/{asset_id}` returns to the clip after login. Space plays or pauses, arrows skip five seconds and comma/period step by one frame at the detected rate (25 fps fallback). Pin a frame to compare it with a different moment. M pauses and starts a marker. Draw on the picture, add a note and save. S downloads a full-size PNG with the visible strokes. Reopen, edit, resolve, delete or export markers as JSON. Each viewer's timeline is private to that account and video. Previews come from the original video, which stays untouched.
