@@ -40,7 +40,7 @@ chatvideo kling collect --manifest shots.json --out takes --poll 60 --no-waterma
 ## 功能
 
 - 能力：文生视频、图生视频、首尾帧视频、参考图生视频。
-- 云端通道：可灵（Kling）、火山方舟（Seedance）、阿里云百炼（万相）、MiniMax 海螺；Gemini 已登记，尚未接入。
+- 云端通道：可灵（Kling）、火山方舟（Seedance）、阿里云百炼（万相）、MiniMax 海螺；生数 Vidu、拍我 AI（PixVerse）与 Gemini 已登记预留，尚未接入。
 - 本地通道：GPU 主机上支持 Diffusers（Wan 2.1 / 2.2）与 `--backend comfy` ComfyUI 桥接（MiniMax-H3 Turbo/FL2VA 原生音画、Wan 2.2 I2V-A14B 4 步/20 步、LTX-2.3 22B）。
 - 演示通道：免费的 ffmpeg 占位通道，只用于测试和预览。
 - 网站（`chatvideo serve`）：视频创作、故事板、视频审片、模型案例对比（`#/demos` 同步播放与单卡独奏听音）、素材库、模型通道；任务面板通过 SSE 实时更新；按月预算、付费角色限制；账号由 ChatLogin 管理。
@@ -106,6 +106,8 @@ chatvideo worker serve --backend comfy --comfy-url http://127.0.0.1:8188 \
 | `CHATVIDEO_KLING_API_KEY` / `CHATVIDEO_KLING_API_BASE` | 可灵开发者 API，按账户选择区域。 |
 | `CHATVIDEO_CHATIMG_URL` / `CHATVIDEO_CHATVOICE_WEB_URL` | 可选的图片、语音工作台入口。 |
 | `CHATVIDEO_MINIMAX_API_KEY` / `_API_BASE` | MiniMax。 |
+| `CHATVIDEO_VIDU_API_KEY` / `_API_BASE` | 生数 Vidu（预留，默认 `https://api.vidu.cn/ent/v2`）。 |
+| `CHATVIDEO_PIXVERSE_API_KEY` / `_API_BASE` | 爱诗 拍我 AI / PixVerse（预留，默认 `https://app-api.pixverse.ai`）。 |
 | `CHATVIDEO_GEMINI_API_KEY` | Gemini（预留）。 |
 | `CHATVIDEO_LOCAL_WORKERS` | 本地 worker 列表，JSON：`[{id,label,url,token}]`。 |
 | `CHATVIDEO_CHATVOICE_URL` / `_API_KEY` | 旁白配音（ChatVoice）。 |

@@ -225,6 +225,24 @@ def minimax_specs() -> list[ModelSpec]:
     ]
 
 
+def vidu_specs() -> list[ModelSpec]:
+    caps4 = ("t2v", "i2v", "flf2v", "ref2v")
+    return [
+        ModelSpec("vidu", "viduq4-preview", "Vidu Q4 Preview", caps4, [], integrated=False, price_note="待接入核价（platform.vidu.cn）", note="生数旗舰，支持原生音画与多主体参考；待接入", family="Vidu", max_refs=15),
+        ModelSpec("vidu", "viduq3-pro", "Vidu Q3 Pro", caps4, [], integrated=False, price_note="待接入核价（platform.vidu.cn）", note="二次元/漫剧强项，原生音画与多主体参考；待接入", family="Vidu", max_refs=7),
+        ModelSpec("vidu", "viduq3-turbo", "Vidu Q3 Turbo", caps4, [], integrated=False, price_note="待接入核价（platform.vidu.cn）", note="高性价比快出片版；待接入", family="Vidu", max_refs=7),
+    ]
+
+
+def pixverse_specs() -> list[ModelSpec]:
+    caps4 = ("t2v", "i2v", "flf2v", "ref2v")
+    return [
+        ModelSpec("pixverse", "pixverse-v7", "拍我 AI V7", caps4, [], integrated=False, price_note="待接入核价（platform.pai.video）", note="爱诗科技 PixVerse V7，待核对开放平台枚举名后接入", family="拍我 AI", max_refs=7),
+        ModelSpec("pixverse", "pixverse-v6-max", "拍我 AI V6 Max", caps4, [], integrated=False, price_note="待接入核价（platform.pai.video）", note="爱诗科技 PixVerse V6 Max，原生音画与动漫风格；待接入", family="拍我 AI", max_refs=7),
+        ModelSpec("pixverse", "pixverse-v6", "拍我 AI V6", VIDEO_ALL, [], integrated=False, price_note="待接入核价（platform.pai.video）", note="爱诗科技 PixVerse V6 标准版；待接入", family="拍我 AI"),
+    ]
+
+
 def gemini_specs() -> list[ModelSpec]:
     return [
         ModelSpec("gemini", "gemini-omni-1.2-flash", "Gemini Omni Flash", ("t2v", "i2v", "flf2v", "ref2v"), [], integrated=False, price_note="720p 约 $0.07/秒 [三方]", note="Veo 已于 2026-10-22 在 Gemini API 下线，由它取代", family="Google"),
@@ -320,4 +338,4 @@ def demo_specs() -> list[ModelSpec]:
 
 
 def all_specs(settings=None) -> list[ModelSpec]:
-    return kling_specs() + ark_specs() + dashscope_specs() + bailian_kling_specs() + minimax_specs() + gemini_specs() + local_specs() + demo_specs()
+    return kling_specs() + ark_specs() + dashscope_specs() + bailian_kling_specs() + minimax_specs() + vidu_specs() + pixverse_specs() + gemini_specs() + local_specs() + demo_specs()

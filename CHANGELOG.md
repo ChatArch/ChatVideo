@@ -1,5 +1,10 @@
 # 更新日志
 
+## 2026-12-25 · 0.5.1
+
+- 预留生数 Vidu（`vidu:viduq4-preview`、`vidu:viduq3-pro`、`vidu:viduq3-turbo`）与爱诗 拍我 AI / PixVerse（`pixverse:pixverse-v7`、`pixverse:pixverse-v6-max`、`pixverse:pixverse-v6`）模型通道（状态 `unintegrated`，不参与自动路由）。
+- 在 `ChatVideoConfig` 与 `Settings` 中新增对应 ChatEnv 配置位：`CHATVIDEO_VIDU_API_KEY` / `CHATVIDEO_VIDU_API_BASE`、`CHATVIDEO_PIXVERSE_API_KEY` / `CHATVIDEO_PIXVERSE_API_BASE`。
+
 ## 2026-12-24 · 0.5.0
 
 - 新增 ComfyUI GPU Worker 桥接后端（`chatvideo worker serve --backend comfy --comfy-url ...`），复用标准 `/v1/info` 与 `/v1/jobs` 协议、零重型依赖，支持原生音画输出与首尾帧。

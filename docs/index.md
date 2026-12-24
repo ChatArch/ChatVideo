@@ -93,7 +93,7 @@ chatvideo --tree-brief
 | 未验证 | 已配置，但近期没有成功调用的记录。 |
 | 失败 | 最近一次调用失败，片刻后恢复为“未验证”。 |
 | 未配置 | 缺少该服务商的密钥或地址。 |
-| 预留 | 已登记但尚未接入的模型（如 Gemini），不参与路由。 |
+| 预留 | 已登记但尚未接入的模型（如 Vidu、拍我 AI、Gemini），不参与路由。 |
 
 `--channel auto` 先走云端接口，再走本地 GPU，最后是免费演示通道。
 
@@ -104,7 +104,7 @@ chatvideo --tree-brief
 | 变量 | 用途 |
 | --- | --- |
 | `CHATVIDEO_HOME`、`CHATVIDEO_PUBLIC_ORIGIN`、`CHATVIDEO_LOGIN_INSTANCE` | 数据目录、ChatLogin 信任的来源、托管用户实例名。 |
-| `CHATVIDEO_ARK_API_KEY`、`CHATVIDEO_DASHSCOPE_API_KEY`、`CHATVIDEO_MINIMAX_API_KEY`、`CHATVIDEO_GEMINI_API_KEY` | 各云端服务商的密钥；另有对应的 `_API_BASE`（Gemini 除外）。 |
+| `CHATVIDEO_ARK_API_KEY`、`CHATVIDEO_DASHSCOPE_API_KEY`、`CHATVIDEO_MINIMAX_API_KEY`、`CHATVIDEO_VIDU_API_KEY`、`CHATVIDEO_PIXVERSE_API_KEY`、`CHATVIDEO_GEMINI_API_KEY` | 各云端服务商的密钥（Vidu、拍我 AI 与 Gemini 当前为预留）；另有对应的 `_API_BASE`（Gemini 除外）。 |
 | `CHATVIDEO_KLING_API_KEY` / `CHATVIDEO_KLING_API_BASE` | 可灵开发者 API，按账户选择区域。 |
 | `CHATVIDEO_CHATIMG_URL` / `CHATVIDEO_CHATVOICE_WEB_URL` | 可选的图片、语音工作台入口。 |
 | `CHATVIDEO_LOCAL_WORKERS` | 本地 worker 列表（JSON：`[{id,label,url,token}]`）。 |

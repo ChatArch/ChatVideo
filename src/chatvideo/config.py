@@ -40,6 +40,10 @@ class ChatVideoConfig(BaseEnvConfig):  # type: ignore[misc,valid-type]
     CHATVIDEO_KLING_API_BASE = EnvField("CHATVIDEO_KLING_API_BASE", default="https://api-beijing.klingai.com", desc="Kling API base (China; global is https://api-singapore.klingai.com).")
     CHATVIDEO_MINIMAX_API_KEY = EnvField("CHATVIDEO_MINIMAX_API_KEY", desc="MiniMax API key.", is_sensitive=True)
     CHATVIDEO_MINIMAX_API_BASE = EnvField("CHATVIDEO_MINIMAX_API_BASE", default="https://api.minimaxi.com", desc="MiniMax API base.")
+    CHATVIDEO_VIDU_API_KEY = EnvField("CHATVIDEO_VIDU_API_KEY", desc="ShengShu Vidu API key (reserved).", is_sensitive=True)
+    CHATVIDEO_VIDU_API_BASE = EnvField("CHATVIDEO_VIDU_API_BASE", default="https://api.vidu.cn/ent/v2", desc="Vidu API base.")
+    CHATVIDEO_PIXVERSE_API_KEY = EnvField("CHATVIDEO_PIXVERSE_API_KEY", desc="AIsphere PixVerse / 拍我 AI API key (reserved).", is_sensitive=True)
+    CHATVIDEO_PIXVERSE_API_BASE = EnvField("CHATVIDEO_PIXVERSE_API_BASE", default="https://app-api.pixverse.ai", desc="PixVerse / 拍我 AI API base.")
     CHATVIDEO_GEMINI_API_KEY = EnvField("CHATVIDEO_GEMINI_API_KEY", desc="Gemini API key (video).", is_sensitive=True)
     CHATVIDEO_LOCAL_WORKERS = EnvField("CHATVIDEO_LOCAL_WORKERS", desc="JSON list of local GPU workers: [{id,label,url,token}].", is_sensitive=True)
     CHATVIDEO_CHATIMG_URL = EnvField("CHATVIDEO_CHATIMG_URL", desc="Optional browser link to the ChatImg workbench.")
@@ -89,6 +93,10 @@ class Settings:
     chatimg_url: str | None = None
     chatvoice_web_url: str | None = None
     demo_dir: Path | None = None
+    vidu_key: str | None = field(default=None, repr=False)
+    vidu_base: str = "https://api.vidu.cn/ent/v2"
+    pixverse_key: str | None = field(default=None, repr=False)
+    pixverse_base: str = "https://app-api.pixverse.ai"
 
     @property
     def data_dir(self) -> Path:
@@ -119,6 +127,10 @@ class Settings:
             kling_base=_get("CHATVIDEO_KLING_API_BASE", "https://api-beijing.klingai.com"),
             minimax_key=_get("CHATVIDEO_MINIMAX_API_KEY"),
             minimax_base=_get("CHATVIDEO_MINIMAX_API_BASE", "https://api.minimaxi.com"),
+            vidu_key=_get("CHATVIDEO_VIDU_API_KEY"),
+            vidu_base=_get("CHATVIDEO_VIDU_API_BASE", "https://api.vidu.cn/ent/v2"),
+            pixverse_key=_get("CHATVIDEO_PIXVERSE_API_KEY"),
+            pixverse_base=_get("CHATVIDEO_PIXVERSE_API_BASE", "https://app-api.pixverse.ai"),
             gemini_key=_get("CHATVIDEO_GEMINI_API_KEY"),
             local_workers=_get("CHATVIDEO_LOCAL_WORKERS"),
             chatimg_url=_get("CHATVIDEO_CHATIMG_URL"),

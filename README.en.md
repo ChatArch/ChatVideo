@@ -52,7 +52,7 @@ Each completed shot gets a directory with numbered videos such as `takes/01/01.m
 ## Features
 
 - Capabilities: text-to-video, image-to-video, first/last-frame video, reference-image video.
-- Cloud channels: Kling, Volcengine Ark (Seedance), Alibaba Cloud DashScope (Wan), MiniMax Hailuo; Gemini is registered but not integrated yet.
+- Cloud channels: Kling, Volcengine Ark (Seedance), Alibaba Cloud DashScope (Wan), MiniMax Hailuo; ShengShu Vidu, AIsphere PixVerse (拍我 AI) and Gemini are registered as reserved channels (not integrated yet).
 - Local channels: GPU host via built-in Diffusers (Wan 2.1 / 2.2) or `--backend comfy` ComfyUI bridge (MiniMax-H3 Turbo/FL2VA native audio-video, Wan 2.2 I2V-A14B 4-step/20-step, LTX-2.3 22B).
 - Demo channels: free ffmpeg placeholders, for tests and previews only.
 - Web app (`chatvideo serve`): Video, Storyboard, Review, Model Demos (`#/demos` synchronized multi-model playback & solo-audio toggle), Library and Channels pages; a job dock updated over SSE; monthly budgets and paid roles; accounts managed by ChatLogin.
@@ -118,6 +118,8 @@ Configuration is managed by ChatEnv (config name `chatvideo`); the service reads
 | `CHATVIDEO_KLING_API_KEY` / `CHATVIDEO_KLING_API_BASE` | Kling developer API. Use the matching region. |
 | `CHATVIDEO_CHATIMG_URL` / `CHATVIDEO_CHATVOICE_WEB_URL` | Optional workbench links. |
 | `CHATVIDEO_MINIMAX_API_KEY` / `_API_BASE` | MiniMax. |
+| `CHATVIDEO_VIDU_API_KEY` / `_API_BASE` | ShengShu Vidu (reserved, default `https://api.vidu.cn/ent/v2`). |
+| `CHATVIDEO_PIXVERSE_API_KEY` / `_API_BASE` | AIsphere PixVerse / 拍我 AI (reserved, default `https://app-api.pixverse.ai`). |
 | `CHATVIDEO_GEMINI_API_KEY` | Gemini (reserved). |
 | `CHATVIDEO_LOCAL_WORKERS` | Local workers, JSON: `[{id,label,url,token}]`. |
 | `CHATVIDEO_CHATVOICE_URL` / `_API_KEY` | Narration (ChatVoice). |

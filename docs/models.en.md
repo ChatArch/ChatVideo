@@ -1,6 +1,6 @@
 # Choosing a model by shot
 
-For ChatVideo 0.5.0, pick by input frames and whether native dialogue audio is required. Test one 3–4 second shot first to verify framing, character identity, small props and sound before batching.
+For ChatVideo 0.5.1, pick by input frames and whether native dialogue audio is required. Test one 3–4 second shot first to verify framing, character identity, small props and sound before batching. ShengShu Vidu (Q4/Q3) and AIsphere PixVerse / 拍我 AI (V7/V6) are registered as reserved slots in the model catalog and ChatEnv schema.
 
 | Goal | Cloud API candidates | Local GPU worker (Diffusers / ComfyUI bridge) |
 |---|---|---|
