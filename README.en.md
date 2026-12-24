@@ -16,6 +16,8 @@
 
 ChatArch video workbench: one entry point to several cloud models and local GPU models, with a storyboard that turns keyframes into one narrated, subtitled video.
 
+[Choose a model and verify GPU support](docs/models.en.md)
+
 ## Video review
 
 Open Review on a video or final in the Library or Storyboard, or switch videos in the review workspace. A direct link at `/review/{asset_id}` returns to the clip after login. Space plays or pauses, arrows skip five seconds and comma/period step by one frame at the detected rate (25 fps fallback). Pin a frame to compare it with a different moment. M pauses and starts a marker. Draw on the picture, add a note and save. S downloads a full-size PNG with the visible strokes. Reopen, edit, resolve, delete or export markers as JSON. Each viewer's timeline is private to that account and video. Previews come from the original video, which stays untouched.
@@ -51,9 +53,9 @@ Each completed shot gets a directory with numbered videos such as `takes/01/01.m
 
 - Capabilities: text-to-video, image-to-video, first/last-frame video, reference-image video.
 - Cloud channels: Kling, Volcengine Ark (Seedance), Alibaba Cloud DashScope (Wan), MiniMax Hailuo; Gemini is registered but not integrated yet.
-- Local channels: diffusers on a GPU host running Wan 2.1 / 2.2 models.
+- Local channels: GPU host via built-in Diffusers (Wan 2.1 / 2.2) or `--backend comfy` ComfyUI bridge (MiniMax-H3 Turbo/FL2VA native audio-video, Wan 2.2 I2V-A14B 4-step/20-step, LTX-2.3 22B).
 - Demo channels: free ffmpeg placeholders, for tests and previews only.
-- Web app (`chatvideo serve`): Video, Storyboard, Library and Channels pages; a job dock updated over SSE; monthly budgets and paid roles; accounts managed by ChatLogin.
+- Web app (`chatvideo serve`): Video, Storyboard, Review, Model Demos (`#/demos` synchronized multi-model playback & solo-audio toggle), Library and Channels pages; a job dock updated over SSE; monthly budgets and paid roles; accounts managed by ChatLogin.
 - Storyboard: shots linked by first/last frames, in two modes — keyframe mode (each shot generated on its own, neighbours share the boundary frame) and relay mode (a clip's last frame becomes the next shot's first frame). Composition supports crossfade, ChatVoice narration, subtitles and background music.
 - CLI: generation, job inspection, clip concatenation, and launching the web app and the GPU worker.
 
@@ -95,6 +97,9 @@ Hosted instance: <https://video.public.wzhecnu.cn>. Documentation site: <https:/
 ```bash
 chatvideo worker pull wan2.2-ti2v-5b          # download weights; --endpoint selects a mirror
 chatvideo worker serve --models wan2.2-ti2v-5b --device cuda:0
+# Or bridge a local/LAN ComfyUI server (MiniMax-H3 / Wan 2.2 4-step / LTX-2.3, no heavy torch deps):
+chatvideo worker serve --backend comfy --comfy-url http://127.0.0.1:8188 \
+  --models minimax-h3-turbo,minimax-h3-fl2va,wan2.2-i2v-a14b-4step,ltx-2.3-22b
 ```
 
 Add `--offload` or `--low-vram` on tight GPU memory. Put the worker's address into `CHATVIDEO_LOCAL_WORKERS` and the web app shows the local channels.
@@ -119,6 +124,7 @@ Configuration is managed by ChatEnv (config name `chatvideo`); the service reads
 | `CHATVIDEO_MONTHLY_BUDGET` / `CHATVIDEO_USER_MONTHLY_BUDGET` | Site-wide and per-user monthly cap (CNY). |
 | `CHATVIDEO_PAID_ROLES` | Roles allowed to start paid jobs. |
 | `CHATVIDEO_DEMO_CHANNELS` | `1` enables the demo channels. |
+| `CHATVIDEO_DEMO_DIR` | Optional directory with `manifest.json` and clips for the `#/demos` side-by-side comparison page (default `<CHATVIDEO_HOME>/demos`). |
 | `CHATVIDEO_FFMPEG` | ffmpeg binary; default is the bundled static build, then PATH. |
 
 The worker process also reads `CHATVIDEO_WORKER_TOKEN` (access token) and `CHATVIDEO_WORKER_DIR` (work directory); weight downloads read `CHATVIDEO_MODELS_DIR` and `CHATVIDEO_HF_ENDPOINT`.

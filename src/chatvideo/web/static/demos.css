@@ -1,0 +1,91 @@
+/* Side-by-side model comparison demo page (#/demos) */
+
+.demos { gap: 14px; }
+.demos-tabs { align-self: flex-start; }
+.demos-stage { gap: 14px; }
+
+.demos-context {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+.demos-source {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 240px;
+  flex: none;
+  text-align: left;
+}
+.demos-source img {
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-3);
+}
+.demos-source:hover img { border-color: var(--accent); }
+.demos-case-title { margin: 0; font-size: 17px; }
+.demos-dialogue {
+  background: var(--surface-2);
+  border-radius: var(--radius-sm);
+  padding: 6px 10px;
+  font-size: 13px;
+}
+.demos-prompt p {
+  margin-top: 6px;
+  padding: 8px 10px;
+  background: var(--surface-2);
+  border-radius: var(--radius-sm);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.demos-toolbar { gap: 10px; }
+.demos-filters { padding-top: 4px; border-top: 1px solid var(--border); }
+
+.demos-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  gap: 14px;
+}
+.demos-card {
+  gap: 10px;
+  transition: border-color .15s, box-shadow .15s;
+}
+.demos-card.audio-on {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent-soft), var(--shadow);
+}
+.demos-card-head { align-items: flex-start; }
+.demos-video-wrap {
+  background: #000;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  aspect-ratio: 16 / 10;
+  display: grid;
+  place-items: center;
+}
+.demos-video-wrap video {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+.demos-metrics { line-height: 1.45; }
+.demos-verdict { color: var(--text); }
+.demos-notes { display: flex; flex-direction: column; gap: 3px; }
+.demos-pro { color: var(--ok); }
+.demos-con { color: var(--warn); }
+
+.demos-table-wrap { overflow-x: auto; }
+.demos-table-wrap summary { font-weight: 600; color: var(--text); font-size: 13px; }
+.demos-table-wrap .table { margin-top: 10px; }
+.demos-empty { text-align: center; padding: 36px 20px; align-items: center; }
+
+@media (max-width: 720px) {
+  .demos-grid { grid-template-columns: 1fr; }
+  .demos-source { width: 100%; }
+}

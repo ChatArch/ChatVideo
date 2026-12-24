@@ -108,6 +108,7 @@ const paths = {
   copy: 'M8 8h12v12H8zM4 16V4h12',
   magic: 'M3 18l13-13 3 3L6 21zM12 9l3 3M5 3v6M2 6h6M18 14v6M15 17h6',
   review: 'M4 4h16q2 0 2 2v10q0 2-2 2H10l-5 4v-4H4q-2 0-2-2V6q0-2 2-2z M10 8l5 3-5 3z',
+  compare: 'M3 5h8v14H3z M13 5h8v14h-8z',
   full: 'M9 4H4v5M15 4h5v5M20 15v5h-5M9 20H4v-5',
 };
 function icon(name) {
@@ -1732,7 +1733,11 @@ routes.review = async (id) => {
   const { reviewPage } = await import('./review.js');
   return reviewPage(id, { h, api, toast, icon, report });
 };
-const sections = { review: '视频审片', video: '视频创作', project: '故事板', projects: '故事板', library: '素材库', channels: '模型通道', jobs: '任务记录' };
+routes.demos = async (id) => {
+  const { demosPage } = await import('./demos.js');
+  return demosPage(id, { h, api, toast, icon, report, pill, openModal });
+};
+const sections = { review: '视频审片', demos: '模型案例', video: '视频创作', project: '故事板', projects: '故事板', library: '素材库', channels: '模型通道', jobs: '任务记录' };
 let routeId = 0;
 async function route() {
   const current = ++routeId;
@@ -1869,6 +1874,8 @@ async function boot() {
   };
   const deep = location.pathname.match(/^\/review\/([\w-]+)$/);
   if (deep) history.replaceState(null, '', '/' + location.search + (location.hash || '#/review/' + deep[1]));
+  const deepDemo = location.pathname.match(/^\/demos(?:\/([\w-]+))?$/);
+  if (deepDemo) history.replaceState(null, '', '/' + location.search + (location.hash || (deepDemo[1] ? '#/demos/' + deepDemo[1] : '#/demos')));
   const recent = await api('/api/jobs?limit=80');
   ingest(recent.jobs);
   connectStream();

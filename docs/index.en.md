@@ -4,6 +4,8 @@ ChatVideo is ChatArch's video workbench: one entry point to Kling, Volcengine Ar
 
 Site entry: <https://arch.gh.wzhecnu.cn/ChatVideo/>
 
+[Choose a model and verify GPU support](models.md)
+
 ## Video review
 
 Open Review on a video or final in the Library or Storyboard, or switch videos in the review workspace. A direct link at `/review/{asset_id}` returns to the clip after login. Space plays or pauses, arrows skip five seconds and comma/period step by one frame at the detected rate (25 fps fallback). Pin a frame to compare it with a different moment. M pauses and starts a marker. Draw on the picture, add a note and save. S downloads a full-size PNG with the visible strokes. Reopen, edit, resolve, delete or export markers as JSON. Each viewer's timeline is private to that account and video. Previews come from the original video, which stays untouched.
@@ -73,6 +75,7 @@ pip install -e ".[worker]"   # additionally on a GPU host, for local models
 chatvideo channels           # channel states
 chatvideo serve              # start the web app, default 127.0.0.1:18095
 chatvideo worker serve --models wan2.2-ti2v-5b   # on a GPU host: local model service
+chatvideo worker serve --backend comfy --comfy-url http://127.0.0.1:8188 --models minimax-h3-turbo,wan2.2-i2v-a14b-4step  # ComfyUI bridge backend
 ```
 
 Command trees:
@@ -107,7 +110,7 @@ Configuration is managed by ChatEnv (config name `chatvideo`); the service reads
 | `CHATVIDEO_LOCAL_WORKERS` | Local workers (JSON: `[{id,label,url,token}]`). |
 | `CHATVIDEO_CHATVOICE_URL`, `CHATVIDEO_CHATVOICE_API_KEY` | Narration. |
 | `CHATVIDEO_MONTHLY_BUDGET`, `CHATVIDEO_USER_MONTHLY_BUDGET`, `CHATVIDEO_PAID_ROLES` | Monthly caps (CNY) and roles allowed to start paid jobs. |
-| `CHATVIDEO_DEMO_CHANNELS`, `CHATVIDEO_FFMPEG` | Enable demo channels; ffmpeg binary. |
+| `CHATVIDEO_DEMO_CHANNELS`, `CHATVIDEO_DEMO_DIR`, `CHATVIDEO_FFMPEG` | Enable demo channels; showcase comparison directory (`#/demos`); ffmpeg binary. |
 
 ## Reading Path
 

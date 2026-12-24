@@ -44,6 +44,7 @@ plugins:
             命令与工作流: Commands / Workflows
             CLI 树: CLI Tree
             工作流蓝图: Workflow Blueprint
+            模型选择: Model selection
 extra:
   alternate:
     - name: 中文
@@ -54,6 +55,7 @@ extra:
       lang: en
 nav:
   - 首页: index.md
+  - 模型选择: models.md
   - 命令与工作流:
       - CLI 树: cli-tree.md
       - 工作流蓝图: workflow-blueprint.md
