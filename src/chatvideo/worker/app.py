@@ -268,14 +268,32 @@ class Engine:
         return {"models": {key: {"capabilities": list(MODELS[key].capabilities), "repo": MODELS[key].repo} for key in self.allowed}, "loaded": self.loaded_key, "queue": busy, "gpu": gpu, "offload": self.offload, "low_vram": self.low_vram}
 
 
-def create_worker_app(models: list[str], device: str = "cuda:0", offload: bool = False, low_vram: bool = False) -> FastAPI:
+def create_worker_app(
+    models: list[str],
+    device: str = "cuda:0",
+    offload: bool = False,
+    low_vram: bool = False,
+    *,
+    backend: str = "diffusers",
+    comfy_url: str = "http://127.0.0.1:8188",
+) -> FastAPI:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-    if not models or any(model not in MODELS for model in models):
-        raise ValueError("Select supported video models: " + ", ".join(MODELS))
     worker_root = Path(os.environ.get("CHATVIDEO_WORKER_DIR") or Path(os.environ.get("CHATARCH_HOME") or Path.home() / ".chatarch") / "chatvideo" / "worker")
-    engine = Engine(models, device=device, offload=offload, low_vram=low_vram, workdir=worker_root / "chatvideo-worker")
+    if backend == "comfy":
+        from chatvideo.worker.comfy import COMFY_MODELS, ComfyEngine
+
+        if not models or any(model not in COMFY_MODELS for model in models):
+            raise ValueError("Select supported ComfyUI video models: " + ", ".join(COMFY_MODELS))
+        engine: Any = ComfyEngine(models, comfy_url=comfy_url, workdir=worker_root / "chatvideo-worker")
+    elif backend == "diffusers":
+        if not models or any(model not in MODELS for model in models):
+            raise ValueError("Select supported video models: " + ", ".join(MODELS))
+        engine = Engine(models, device=device, offload=offload, low_vram=low_vram, workdir=worker_root / "chatvideo-worker")
+    else:
+        raise ValueError(f"Unsupported worker backend: {backend}")
     token = os.environ.get("CHATVIDEO_WORKER_TOKEN")
     app = FastAPI(title="ChatVideo worker", docs_url=None, redoc_url=None)
+    app.state.engine = engine
 
     def check(request: Request) -> None:
         if token and request.headers.get("authorization") != f"Bearer {token}":
@@ -307,9 +325,12 @@ def create_worker_app(models: list[str], device: str = "cuda:0", offload: bool =
     @app.delete("/v1/jobs/{job_id}")
     async def cancel(job_id: str, request: Request):
         check(request)
-        job = engine.jobs.get(job_id)
-        if job and job["status"] in ("queued", "running"):
-            job["status"] = "cancelled"
+        if hasattr(engine, "cancel"):
+            engine.cancel(job_id)
+        else:
+            job = engine.jobs.get(job_id)
+            if job and job["status"] in ("queued", "running"):
+                job["status"] = "cancelled"
         return {"ok": True}
 
     return app

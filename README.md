@@ -41,9 +41,9 @@ chatvideo kling collect --manifest shots.json --out takes --poll 60 --no-waterma
 
 - 能力：文生视频、图生视频、首尾帧视频、参考图生视频。
 - 云端通道：可灵（Kling）、火山方舟（Seedance）、阿里云百炼（万相）、MiniMax 海螺；Gemini 已登记，尚未接入。
-- 本地通道：GPU 主机上用 diffusers 运行 Wan 2.1 / 2.2。
+- 本地通道：GPU 主机上支持 Diffusers（Wan 2.1 / 2.2）与 `--backend comfy` ComfyUI 桥接（MiniMax-H3 Turbo/FL2VA 原生音画、Wan 2.2 I2V-A14B 4 步/20 步、LTX-2.3 22B）。
 - 演示通道：免费的 ffmpeg 占位通道，只用于测试和预览。
-- 网站（`chatvideo serve`）：视频创作、故事板、素材库、模型通道；任务面板通过 SSE 实时更新；按月预算、付费角色限制；账号由 ChatLogin 管理。
+- 网站（`chatvideo serve`）：视频创作、故事板、视频审片、模型案例对比（`#/demos` 同步播放与单卡独奏听音）、素材库、模型通道；任务面板通过 SSE 实时更新；按月预算、付费角色限制；账号由 ChatLogin 管理。
 - 故事板：镜头用首尾帧相连，两种出片方式——关键帧模式（各镜头独立生成，相邻镜头共用边界帧）和接力模式（上一段的尾帧作为下一段的首帧）；合成时支持淡入淡出、ChatVoice 旁白、字幕和背景音乐。
 - CLI：生成、查看任务、拼接片段、启动网站和 GPU worker。
 
@@ -85,6 +85,9 @@ chatvideo serve --port 18095
 ```bash
 chatvideo worker pull wan2.2-ti2v-5b          # 下载权重，可用 --endpoint 指定镜像
 chatvideo worker serve --models wan2.2-ti2v-5b --device cuda:0
+# 或桥接本机/内网 ComfyUI（支持 MiniMax-H3 / Wan 2.2 4-step / LTX-2.3，无需重型依赖）：
+chatvideo worker serve --backend comfy --comfy-url http://127.0.0.1:8188 \
+  --models minimax-h3-turbo,minimax-h3-fl2va,wan2.2-i2v-a14b-4step,ltx-2.3-22b
 ```
 
 显存紧张时加 `--offload` 或 `--low-vram`。把 worker 的地址写入 `CHATVIDEO_LOCAL_WORKERS`，网站即会出现本地通道。
@@ -109,6 +112,7 @@ chatvideo worker serve --models wan2.2-ti2v-5b --device cuda:0
 | `CHATVIDEO_MONTHLY_BUDGET` / `CHATVIDEO_USER_MONTHLY_BUDGET` | 全站和单用户的月预算（元）。 |
 | `CHATVIDEO_PAID_ROLES` | 可发起付费任务的角色。 |
 | `CHATVIDEO_DEMO_CHANNELS` | 设为 `1` 启用演示通道。 |
+| `CHATVIDEO_DEMO_DIR` | 可选，模型案例对比页（`#/demos`）的 `manifest.json` 与样片目录，默认 `<CHATVIDEO_HOME>/demos`。 |
 | `CHATVIDEO_FFMPEG` | 指定 ffmpeg；默认用内置静态版本，再找 PATH。 |
 
 worker 进程另读 `CHATVIDEO_WORKER_TOKEN`（访问令牌）、`CHATVIDEO_WORKER_DIR`（工作目录）；下载权重时读 `CHATVIDEO_MODELS_DIR`、`CHATVIDEO_HF_ENDPOINT`。

@@ -1,5 +1,11 @@
 # 更新日志
 
+## 2026-12-24 · 0.5.0
+
+- 新增 ComfyUI GPU Worker 桥接后端（`chatvideo worker serve --backend comfy --comfy-url ...`），复用标准 `/v1/info` 与 `/v1/jobs` 协议、零重型依赖，支持原生音画输出与首尾帧。
+- 正式接入并登记经单卡 24GB 实测验证的本地开源模型通道：`local:minimax-h3-turbo`（8 步原生 32kHz 立体声）、`local:minimax-h3-fl2va`（20 步精修）、`local:wan2.2-i2v-a14b-4step`（Apache-2.0 4 步 LightX2V）、`local:ltx-2.3-22b`（原生 48kHz 音频 + 2× 超分），同步更新中英文选型指南。
+- 新增工作台「模型案例」对比页（`#/demos`、深链 `/demos/{case_id}` 与受鉴权保护的 `/api/demos` 媒体接口），支持按 `CHATVIDEO_DEMO_DIR` 加载多模型对比案例集、同步播放/暂停/重头同步、单卡 Solo 听音切换及评分指标总表。
+
 ## 2026-12-22 · 0.4.2
 
 - 新增 `chatvideo kling usage`，只读查询可灵开发者 API 资源包的分项余量、状态和有效期，标明统计延迟。个人灵感值仍用 `chatvideo kling account` 查询。

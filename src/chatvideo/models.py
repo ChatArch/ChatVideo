@@ -232,24 +232,83 @@ def gemini_specs() -> list[ModelSpec]:
 
 
 LOCAL_MODELS = {
-    # key: (label, capabilities, integrated, note)
-    "wan2.2-ti2v-5b": ("Wan2.2 TI2V-5B（本地）", ("t2v", "i2v"), True, "Apache-2.0；单卡 24GB 起，A100 不需 offload；720P 24fps"),
-    "wan2.1-t2v-1.3b": ("Wan2.1 T2V-1.3B（本地）", ("t2v",), True, "Apache-2.0；约 8GB 显存，480P，小卡也能跑"),
-    "wan2.1-flf2v-14b": ("Wan2.1 FLF2V-14B（本地）", ("flf2v",), True, "Apache-2.0；首尾帧专用，80GB 卡"),
-    "wan2.2-i2v-a14b": ("Wan2.2 I2V-A14B（本地）", ("i2v", "flf2v"), True, "Apache-2.0；80GB 卡；last_image 做首尾帧"),
-    "hunyuanvideo-1.5-480p": ("HunyuanVideo 1.5 480p（本地）", ("t2v", "i2v"), False, "腾讯社区许可；14GB 起；待接入"),
-    "minimax-h3-open": ("MiniMax-H3 开源版（本地）", ("t2v", "flf2v", "ref2v"), False, "33B，两张 80GB 卡 bf16；音画同出；许可需审；待接入"),
-    "ltx-2": ("LTX-2（本地）", ("t2v", "i2v", "flf2v"), False, "19B，音画同出；待接入"),
+    # key: (label, capabilities, integrated, note, defaults)
+    "minimax-h3-turbo": (
+        "MiniMax-H3 Turbo 8 步（本地）",
+        ("t2v", "i2v", "flf2v"),
+        True,
+        "MiniMax H3 社区许可（中国商用 <$20M）；原生 32kHz 立体声日语/中文对白；单卡 24GB 约 1.5–1.8 分钟（ComfyUI 后端）",
+        {"resolutions": ["480p", "544p", "720p"], "resolution": "544p", "durations": [3, 4, 5], "duration": 4, "steps_opts": [8, 12], "steps": 8},
+    ),
+    "minimax-h3-fl2va": (
+        "MiniMax-H3 FL2VA 20 步（本地）",
+        ("t2v", "i2v", "flf2v"),
+        True,
+        "MiniMax H3 社区许可；原生 32kHz 立体声与首尾帧精修；单卡 24GB 约 3.9 分钟（ComfyUI 后端）",
+        {"resolutions": ["480p", "544p", "720p"], "resolution": "544p", "durations": [3, 4, 5], "duration": 4, "steps_opts": [12, 20, 28], "steps": 20},
+    ),
+    "wan2.2-i2v-a14b-4step": (
+        "Wan2.2 I2V-A14B 4 步 LightX2V（本地）",
+        ("i2v", "flf2v"),
+        True,
+        "Apache-2.0；4 步蒸馏无声，单卡 24GB 约 90 秒，支持首尾帧（ComfyUI 后端）",
+        {"resolutions": ["480p", "720p"], "resolution": "480p", "durations": [3, 4, 5], "duration": 4, "steps_opts": [4, 6], "steps": 4},
+    ),
+    "wan2.2-i2v-a14b": (
+        "Wan2.2 I2V-A14B（本地）",
+        ("i2v", "flf2v"),
+        True,
+        "Apache-2.0；16fps 无声，支持首尾帧（Diffusers 或 ComfyUI 后端）",
+        {"resolutions": ["480p", "720p"], "resolution": "480p", "durations": [3, 4, 5], "duration": 4, "steps_opts": [20, 30, 40], "steps": 20},
+    ),
+    "wan2.2-ti2v-5b": (
+        "Wan2.2 TI2V-5B（本地）",
+        ("t2v", "i2v"),
+        True,
+        "Apache-2.0；单卡 24GB 起，720P 24fps 无声（Diffusers 或 ComfyUI 后端）",
+        {"resolutions": ["480p", "720p"], "resolution": "480p", "durations": [3, 4, 5], "duration": 4, "steps_opts": [20, 30, 40], "steps": 20},
+    ),
+    "ltx-2.3-22b": (
+        "LTX-2.3 22B（本地）",
+        ("t2v", "i2v"),
+        True,
+        "LTX 社区许可（<$10M ARR）；原生 48kHz 立体声 + 2× 潜空间超分，单卡 24GB 约 65–75 秒（ComfyUI 后端）",
+        {"resolutions": ["480p", "720p"], "resolution": "480p", "durations": [3, 4, 5], "duration": 4, "steps_opts": [8], "steps": 8},
+    ),
+    "wan2.1-t2v-1.3b": (
+        "Wan2.1 T2V-1.3B（本地）",
+        ("t2v",),
+        True,
+        "Apache-2.0；约 8GB 显存，480P，小卡也能跑（Diffusers 后端）",
+        {"resolutions": ["480p"], "resolution": "480p", "durations": [3, 5], "duration": 5, "steps_opts": [20, 30, 40, 50], "steps": 30},
+    ),
+    "wan2.1-flf2v-14b": (
+        "Wan2.1 FLF2V-14B（本地）",
+        ("flf2v",),
+        True,
+        "Apache-2.0；首尾帧专用，80GB 卡（Diffusers 后端）",
+        {"resolutions": ["480p", "720p"], "resolution": "480p", "durations": [3, 5], "duration": 5, "steps_opts": [20, 30, 40, 50], "steps": 30},
+    ),
+    "hunyuanvideo-1.5-480p": (
+        "HunyuanVideo 1.5 480p（本地）",
+        ("t2v", "i2v"),
+        False,
+        "腾讯社区许可；14GB 起；待接入",
+        {"resolutions": ["480p"], "resolution": "480p", "durations": [3, 5], "duration": 5, "steps_opts": [20, 30], "steps": 30},
+    ),
 }
 
 
 def local_specs() -> list[ModelSpec]:
     specs = []
-    for key, (label, caps, integrated, note) in LOCAL_MODELS.items():
-        params = [ratio(options=["16:9", "9:16", "1:1"]), duration([3, 5], 5)]
-        params.append(resolution(["480p", "720p"], "480p"))
-        params.append(Param("steps", "步数", options=[20, 30, 40, 50], default=30))
-        params.append(Param("seed", "种子", kind="text", default=""))
+    for key, (label, caps, integrated, note, cfg) in LOCAL_MODELS.items():
+        params = [
+            ratio(options=["16:9", "9:16", "1:1", "4:3"]),
+            duration(cfg["durations"], cfg["duration"]),
+            resolution(cfg["resolutions"], cfg["resolution"]),
+            Param("steps", "步数", options=cfg["steps_opts"], default=cfg["steps"]),
+            Param("seed", "种子", kind="text", default=""),
+        ]
         specs.append(ModelSpec("local", key, label, caps, params, integrated=integrated, kind="local", price_note="免费（自有 GPU）", note=note, family="本地"))
     return specs
 

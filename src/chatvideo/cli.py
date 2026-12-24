@@ -334,16 +334,25 @@ def worker() -> None:
 @click.option("--host", default="127.0.0.1", show_default=True)
 @click.option("--port", default=18096, show_default=True, type=int)
 @click.option("--models", default="wan2.2-ti2v-5b", show_default=True, help="Comma-separated model keys to offer.")
+@click.option("--backend", type=click.Choice(["diffusers", "comfy"]), default="diffusers", show_default=True, help="Inference backend (diffusers or ComfyUI bridge).")
+@click.option("--comfy-url", default="http://127.0.0.1:8188", show_default=True, help="ComfyUI base URL when --backend comfy is selected.")
 @click.option("--device", default="cuda:0", show_default=True)
 @click.option("--offload", is_flag=True, help="Enable model CPU offload (less VRAM, slower).")
 @click.option("--low-vram", is_flag=True, help="Keep the text encoder on the CPU (cards around 11 GB).")
-def worker_serve(host: str, port: int, models: str, device: str, offload: bool, low_vram: bool) -> None:
+def worker_serve(host: str, port: int, models: str, backend: str, comfy_url: str, device: str, offload: bool, low_vram: bool) -> None:
     """Serve open-weight models over HTTP for the local channel."""
     import uvicorn
 
     from chatvideo.worker.app import create_worker_app
 
-    app = create_worker_app([item.strip() for item in models.split(",") if item.strip()], device=device, offload=offload, low_vram=low_vram)
+    app = create_worker_app(
+        [item.strip() for item in models.split(",") if item.strip()],
+        device=device,
+        offload=offload,
+        low_vram=low_vram,
+        backend=backend,
+        comfy_url=comfy_url,
+    )
     uvicorn.run(app, host=host, port=port)
 
 

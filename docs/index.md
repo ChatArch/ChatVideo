@@ -75,6 +75,7 @@ pip install -e ".[worker]"   # GPU 主机上再装，用于本地模型
 chatvideo channels           # 查看通道状态
 chatvideo serve              # 启动网站，默认 127.0.0.1:18095
 chatvideo worker serve --models wan2.2-ti2v-5b   # 在 GPU 主机上启动本地模型服务
+chatvideo worker serve --backend comfy --comfy-url http://127.0.0.1:8188 --models minimax-h3-turbo,wan2.2-i2v-a14b-4step  # ComfyUI 桥接模式
 ```
 
 命令树：
@@ -109,7 +110,7 @@ chatvideo --tree-brief
 | `CHATVIDEO_LOCAL_WORKERS` | 本地 worker 列表（JSON：`[{id,label,url,token}]`）。 |
 | `CHATVIDEO_CHATVOICE_URL`、`CHATVIDEO_CHATVOICE_API_KEY` | 旁白配音。 |
 | `CHATVIDEO_MONTHLY_BUDGET`、`CHATVIDEO_USER_MONTHLY_BUDGET`、`CHATVIDEO_PAID_ROLES` | 月预算（元）与可发起付费任务的角色。 |
-| `CHATVIDEO_DEMO_CHANNELS`、`CHATVIDEO_FFMPEG` | 启用演示通道；指定 ffmpeg。 |
+| `CHATVIDEO_DEMO_CHANNELS`、`CHATVIDEO_DEMO_DIR`、`CHATVIDEO_FFMPEG` | 启用演示通道；指定模型案例对比目录（`#/demos`）；指定 ffmpeg。 |
 
 ## 阅读路线
 

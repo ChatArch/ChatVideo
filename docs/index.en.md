@@ -75,6 +75,7 @@ pip install -e ".[worker]"   # additionally on a GPU host, for local models
 chatvideo channels           # channel states
 chatvideo serve              # start the web app, default 127.0.0.1:18095
 chatvideo worker serve --models wan2.2-ti2v-5b   # on a GPU host: local model service
+chatvideo worker serve --backend comfy --comfy-url http://127.0.0.1:8188 --models minimax-h3-turbo,wan2.2-i2v-a14b-4step  # ComfyUI bridge backend
 ```
 
 Command trees:
@@ -109,7 +110,7 @@ Configuration is managed by ChatEnv (config name `chatvideo`); the service reads
 | `CHATVIDEO_LOCAL_WORKERS` | Local workers (JSON: `[{id,label,url,token}]`). |
 | `CHATVIDEO_CHATVOICE_URL`, `CHATVIDEO_CHATVOICE_API_KEY` | Narration. |
 | `CHATVIDEO_MONTHLY_BUDGET`, `CHATVIDEO_USER_MONTHLY_BUDGET`, `CHATVIDEO_PAID_ROLES` | Monthly caps (CNY) and roles allowed to start paid jobs. |
-| `CHATVIDEO_DEMO_CHANNELS`, `CHATVIDEO_FFMPEG` | Enable demo channels; ffmpeg binary. |
+| `CHATVIDEO_DEMO_CHANNELS`, `CHATVIDEO_DEMO_DIR`, `CHATVIDEO_FFMPEG` | Enable demo channels; showcase comparison directory (`#/demos`); ffmpeg binary. |
 
 ## Reading Path
 

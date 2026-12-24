@@ -22,6 +22,7 @@ from starlette.concurrency import run_in_threadpool
 from chatvideo import __version__, media
 from chatvideo.catalog import CAP_LABEL, build_catalog
 from chatvideo.config import Settings
+from chatvideo.demos import public_showcase, resolve_demo_media
 from chatvideo.jobs import JobError, JobRunner, month_start, register_file
 from chatvideo.store import JOB_ACTIVE, MarkerLimit, Store, new_id
 from chatvideo.storyboard import Storyboard
@@ -232,6 +233,32 @@ def create_app(settings: Settings | None = None, *, auth=None, start_runner: boo
             return RedirectResponse(f"/auth/?next=/review/{asset_id}", status_code=303, headers=PRIVATE)
         review_video(asset_id, who)
         return HTMLResponse((STATIC / "index.html").read_text(encoding="utf-8"), headers=PRIVATE)
+
+    @app.get("/demos", response_class=HTMLResponse)
+    @app.get("/demos/{case_id}", response_class=HTMLResponse)
+    async def demos_page(request: Request, case_id: str | None = None) -> Response:
+        if case_id is not None and not re.fullmatch(r"[a-zA-Z0-9_-]{1,128}", case_id):
+            raise HTTPException(404)
+        next_path = f"/demos/{case_id}" if case_id else "/demos"
+        try:
+            await viewer(request)
+        except HTTPException as error:
+            if error.status_code != 401:
+                raise
+            return RedirectResponse(f"/auth/?next={next_path}", status_code=303, headers=PRIVATE)
+        return HTMLResponse((STATIC / "index.html").read_text(encoding="utf-8"), headers=PRIVATE)
+
+    @app.get("/api/demos")
+    async def demos_list(who: Viewer = Depends(viewer)) -> Response:
+        return JSONResponse(public_showcase(settings.demos_dir), headers=PRIVATE)
+
+    @app.get("/api/demos/{case_id}/media/{rel_path:path}")
+    async def demos_media(case_id: str, rel_path: str, who: Viewer = Depends(viewer)) -> FileResponse:
+        target = resolve_demo_media(settings.demos_dir, case_id, rel_path)
+        if target is None:
+            raise HTTPException(404, "找不到案例媒体文件。")
+        mime = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
+        return FileResponse(target, media_type=mime, filename=target.name, content_disposition_type="inline", headers=PRIVATE)
 
     @app.get("/static/{name}")
     async def static(name: str) -> Response:

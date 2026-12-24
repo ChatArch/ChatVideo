@@ -50,6 +50,7 @@ class ChatVideoConfig(BaseEnvConfig):  # type: ignore[misc,valid-type]
     CHATVIDEO_USER_MONTHLY_BUDGET = EnvField("CHATVIDEO_USER_MONTHLY_BUDGET", default="200", desc="Monthly spending cap per user (CNY).")
     CHATVIDEO_PAID_ROLES = EnvField("CHATVIDEO_PAID_ROLES", default="owner,admin", desc="Roles allowed to start paid jobs.")
     CHATVIDEO_DEMO_CHANNELS = EnvField("CHATVIDEO_DEMO_CHANNELS", default="0", desc="1 enables the free ffmpeg demo channels (tests and previews).")
+    CHATVIDEO_DEMO_DIR = EnvField("CHATVIDEO_DEMO_DIR", desc="Optional directory with manifest.json and MP4s for the side-by-side model comparison demo page. Default <CHATVIDEO_HOME>/demos.")
     CHATVIDEO_FFMPEG = EnvField("CHATVIDEO_FFMPEG", desc="ffmpeg binary; default: imageio-ffmpeg's static build, then PATH.")
 
 
@@ -87,6 +88,7 @@ class Settings:
     kling_key: str | None = field(default=None, repr=False)
     chatimg_url: str | None = None
     chatvoice_web_url: str | None = None
+    demo_dir: Path | None = None
 
     @property
     def data_dir(self) -> Path:
@@ -95,6 +97,10 @@ class Settings:
     @property
     def db_path(self) -> Path:
         return self.home / "chatvideo.sqlite3"
+
+    @property
+    def demos_dir(self) -> Path:
+        return self.demo_dir if self.demo_dir is not None else (self.home / "demos")
 
     @classmethod
     def from_env(cls, **overrides) -> "Settings":
@@ -123,6 +129,7 @@ class Settings:
             user_monthly_budget=float(_get("CHATVIDEO_USER_MONTHLY_BUDGET", "200")),
             paid_roles=tuple(item.strip() for item in (_get("CHATVIDEO_PAID_ROLES", "owner,admin") or "").split(",") if item.strip()),
             demo_channels=_get("CHATVIDEO_DEMO_CHANNELS", "0") == "1",
+            demo_dir=Path(_get("CHATVIDEO_DEMO_DIR")).expanduser() if _get("CHATVIDEO_DEMO_DIR") else None,
             ffmpeg=_get("CHATVIDEO_FFMPEG"),
         )
         values.update(overrides)

@@ -29,7 +29,7 @@ chatvideo
 │   └── gen [PROMPT] [--first FIRST] [--last LAST] [--ref REFS] [--channel CHANNEL] [--param PARAM] [--owner OWNER] [--no-wait] [--out OUT]  # Text, first-frame, first+last-frame or reference video.
 └── worker  # Local GPU worker (runs on a GPU host, serves open-weight models).
     ├── pull <MODEL> [--endpoint ENDPOINT]  # Download a worker model's weights with curl (works through a mirror).
-    └── serve [--host HOST] [--port PORT] [--models MODELS] [--device DEVICE] [--offload] [--low-vram]  # Serve open-weight models over HTTP for the local channel.
+    └── serve [--host HOST] [--port PORT] [--models MODELS] [--backend BACKEND] [--comfy-url COMFY-URL] [--device DEVICE] [--offload] [--low-vram]  # Serve open-weight models over HTTP for the local channel.
 ```
 
 ## 简洁命令树
@@ -70,7 +70,7 @@ chatvideo
 | `video gen` | 文生视频；`--first` 为图生视频，`--first` + `--last` 为首尾帧，`--ref` 可重复，为参考图生视频。 |
 | `job list` / `job show` | 查看最近任务与单个任务的输出。 |
 | `concat` | 把本地多个片段拼成一个 mp4，统一尺寸、帧率和音频，可选淡入淡出转场。 |
-| `worker serve` | 在 GPU 主机上启动本地模型服务。 |
+| `worker serve` | 在 GPU 主机上启动本地模型服务（支持 `diffusers` 与 `--backend comfy` ComfyUI 桥接）。 |
 | `worker pull` | 下载本地模型权重，可指定镜像端点。 |
 
 生成命令共用的选项：`--channel`（通道 id 或 `auto`）、`--param key=value`（比例、时长、分辨率等）、`--owner`、`--no-wait`（只入队，由运行中的网站执行）、`--out`（把结果复制到指定位置）。输入图可以是素材 id 或本地文件路径。

@@ -29,7 +29,7 @@ chatvideo
 │   └── gen [PROMPT] [--first FIRST] [--last LAST] [--ref REFS] [--channel CHANNEL] [--param PARAM] [--owner OWNER] [--no-wait] [--out OUT]  # Text, first-frame, first+last-frame or reference video.
 └── worker  # Local GPU worker (runs on a GPU host, serves open-weight models).
     ├── pull <MODEL> [--endpoint ENDPOINT]  # Download a worker model's weights with curl (works through a mirror).
-    └── serve [--host HOST] [--port PORT] [--models MODELS] [--device DEVICE] [--offload] [--low-vram]  # Serve open-weight models over HTTP for the local channel.
+    └── serve [--host HOST] [--port PORT] [--models MODELS] [--backend BACKEND] [--comfy-url COMFY-URL] [--device DEVICE] [--offload] [--low-vram]  # Serve open-weight models over HTTP for the local channel.
 ```
 
 ## Brief Tree
@@ -70,7 +70,7 @@ chatvideo
 | `video gen` | Text-to-video; `--first` makes image-to-video, `--first` + `--last` first/last-frame video, repeatable `--ref` reference video. |
 | `job list` / `job show` | Recent jobs, and one job with its outputs. |
 | `concat` | Join local clips into one mp4 with normalised size, frame rate and audio; optional crossfade. |
-| `worker serve` | Start the local model service on a GPU host. |
+| `worker serve` | Start the local model service on a GPU host (`diffusers` or `--backend comfy` ComfyUI bridge). |
 | `worker pull` | Download local model weights, optionally through a mirror endpoint. |
 
 Options shared by the generation commands: `--channel` (channel id or `auto`), `--param key=value` (ratio, duration, resolution, ...), `--owner`, `--no-wait` (only enqueue; a running web app executes it), `--out` (copy the result). An input image is an asset id or a local file path.
