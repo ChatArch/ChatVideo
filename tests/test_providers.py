@@ -97,6 +97,41 @@ def test_local_channel_configured_only_for_models_a_worker_lists(tmp_path):
     assert not catalog.configured(catalog.get("local:wan2.2-ti2v-5b"))
 
 
+def test_reserved_vidu_and_pixverse_channels(tmp_path, monkeypatch):
+    from chatvideo.catalog import build_catalog
+    from chatvideo.providers.base import ProviderError
+
+    monkeypatch.setenv("CHATVIDEO_VIDU_API_KEY", "vidu-secret")
+    monkeypatch.setenv("CHATVIDEO_VIDU_API_BASE", "https://api.vidu.cn/ent/v2")
+    monkeypatch.setenv("CHATVIDEO_PIXVERSE_API_KEY", "pv-secret")
+    monkeypatch.setenv("CHATVIDEO_PIXVERSE_API_BASE", "https://app-api.pixverse.ai")
+    settings = Settings.from_env(home=tmp_path)
+    assert settings.vidu_key == "vidu-secret"
+    assert settings.vidu_base == "https://api.vidu.cn/ent/v2"
+    assert settings.pixverse_key == "pv-secret"
+    assert settings.pixverse_base == "https://app-api.pixverse.ai"
+
+    catalog = build_catalog(settings)
+    channels = {item["id"]: item for item in catalog.view()["channels"]}
+    for cid in ("vidu:viduq4-preview", "vidu:viduq3-pro", "pixverse:pixverse-v7", "pixverse:pixverse-v6-max"):
+        assert cid in channels
+        assert channels[cid]["integrated"] is False
+        assert channels[cid]["configured"] is True
+        assert channels[cid]["health"]["state"] == "unintegrated"
+
+    # Reserved channels must never be picked by auto routing.
+    for cap in ("t2v", "i2v", "flf2v", "ref2v"):
+        usable_providers = {item.provider for item in catalog.usable(cap)}
+        assert "vidu" not in usable_providers
+        assert "pixverse" not in usable_providers
+
+    ctx = _ctx(tmp_path, "t2v")
+    with pytest.raises(ProviderError):
+        catalog.providers["vidu"].submit(ctx)
+    with pytest.raises(ProviderError):
+        catalog.providers["pixverse"].submit(ctx)
+
+
 def test_composed_media_is_browser_playable_420(tmp_path):
     import subprocess
 

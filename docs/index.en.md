@@ -93,7 +93,7 @@ chatvideo --tree-brief
 | Unverified (未验证) | Configured, but no recent successful call. |
 | Failed (失败) | The latest call failed; it reverts to unverified shortly. |
 | Unconfigured (未配置) | The provider's key or endpoint is missing. |
-| Reserved (预留) | Registered but not integrated (for example Gemini); never routed to. |
+| Reserved (预留) | Registered but not integrated (for example Vidu, PixVerse and Gemini); never routed to. |
 
 `--channel auto` routes cloud APIs first, then local GPU workers, then the free demo channels.
 
@@ -104,7 +104,7 @@ Configuration is managed by ChatEnv (config name `chatvideo`); the service reads
 | Variable | Purpose |
 | --- | --- |
 | `CHATVIDEO_HOME`, `CHATVIDEO_PUBLIC_ORIGIN`, `CHATVIDEO_LOGIN_INSTANCE` | Data directory, origin trusted by ChatLogin, managed-users instance name. |
-| `CHATVIDEO_ARK_API_KEY`, `CHATVIDEO_DASHSCOPE_API_KEY`, `CHATVIDEO_MINIMAX_API_KEY`, `CHATVIDEO_GEMINI_API_KEY` | Provider keys; each has a matching `_API_BASE` (except Gemini). |
+| `CHATVIDEO_ARK_API_KEY`, `CHATVIDEO_DASHSCOPE_API_KEY`, `CHATVIDEO_MINIMAX_API_KEY`, `CHATVIDEO_VIDU_API_KEY`, `CHATVIDEO_PIXVERSE_API_KEY`, `CHATVIDEO_GEMINI_API_KEY` | Provider keys (Vidu, PixVerse and Gemini are currently reserved); each has a matching `_API_BASE` (except Gemini). |
 | `CHATVIDEO_KLING_API_KEY` / `CHATVIDEO_KLING_API_BASE` | Kling developer API. Use the matching region. |
 | `CHATVIDEO_CHATIMG_URL` / `CHATVIDEO_CHATVOICE_WEB_URL` | Optional workbench links. |
 | `CHATVIDEO_LOCAL_WORKERS` | Local workers (JSON: `[{id,label,url,token}]`). |
