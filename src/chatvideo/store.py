@@ -1,7 +1,7 @@
 """SQLite metadata store: projects, shots, assets, jobs and the cost ledger.
 
-Files live under ``<home>/data``; this module only stores metadata and the
-lineage between assets (which job made an asset, which assets a job used).
+Asset files live under ``<home>/data``. Small private review recordings are
+stored separately in SQLite so they share the marker's transaction and lifetime.
 """
 
 from __future__ import annotations
@@ -69,6 +69,10 @@ CREATE TABLE IF NOT EXISTS review_markers (
     created_at REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS review_timeline ON review_markers(asset_id, reviewer, time_ms, created_at);
+CREATE TABLE IF NOT EXISTS review_recordings (
+    marker_id TEXT PRIMARY KEY NOT NULL REFERENCES review_markers(id) ON DELETE CASCADE,
+    wav BLOB NOT NULL CHECK(typeof(wav) = 'blob' AND length(wav) > 44)
+);
 CREATE TABLE IF NOT EXISTS jobs (
     id TEXT PRIMARY KEY,
     owner TEXT NOT NULL,
@@ -101,6 +105,18 @@ JOB_ACTIVE = ("queued", "submitting", "running", "downloading")
 JOB_DONE = ("succeeded", "failed", "cancelled")
 
 _JSON_FIELDS = {"settings", "inputs", "params", "outputs", "drawing"}
+MAX_TIMELINE_AUDIO = 128 * 1024 * 1024
+# SQLite can read the length of a BLOB without loading its contents.
+_MARKER_SELECT = (
+    "SELECT id, time_ms, note, drawing, resolved, length(wav) AS recording_bytes "
+    "FROM review_markers LEFT JOIN review_recordings ON marker_id = id "
+    "WHERE asset_id = ? AND reviewer = ?"
+)
+
+
+def _recording_info(size: int) -> dict[str, int]:
+    # Fixed 44-byte WAV header followed by 48,000 signed 16-bit samples/sec.
+    return {"duration_ms": max(1, round((size - 44) / 96)), "bytes": size}
 
 
 class MarkerLimit(ValueError):
@@ -122,6 +138,8 @@ def _row(row: sqlite3.Row | None) -> dict[str, Any] | None:
             data[key] = None
     if "resolved" in data:
         data["resolved"] = bool(data["resolved"])
+    if size := data.pop("recording_bytes", None):
+        data["recording"] = _recording_info(size)
     return data
 
 
@@ -280,17 +298,20 @@ class Store:
 
     # Private review timelines. Administrators also annotate under their own user ID.
     def list_markers(self, asset_id: str, reviewer: str) -> list[dict[str, Any]]:
-        return self._all(
-            "SELECT id, time_ms, note, drawing, resolved FROM review_markers "
-            "WHERE asset_id = ? AND reviewer = ? ORDER BY time_ms, created_at, id",
-            (asset_id, reviewer),
+        return self._all(_MARKER_SELECT + " ORDER BY time_ms, created_at, id", (asset_id, reviewer))
+
+    def get_recording(self, asset_id: str, reviewer: str, marker_id: str) -> bytes | None:
+        row = self._one(
+            "SELECT wav FROM review_recordings JOIN review_markers ON marker_id = id "
+            "WHERE asset_id = ? AND reviewer = ? AND id = ?",
+            (asset_id, reviewer, marker_id),
         )
+        return row["wav"] if row else None
 
     def save_marker(self, asset_id: str, reviewer: str, changes: dict[str, Any],
                     marker_id: str | None = None) -> dict[str, Any] | None:
         """Create or partially update one marker, keeping edits and limits atomic."""
-        lookup = ("SELECT id, time_ms, note, drawing, resolved FROM review_markers "
-                  "WHERE asset_id = ? AND reviewer = ? AND id = ?")
+        lookup = _MARKER_SELECT + " AND id = ?"
         with self.tx() as conn:
             key = (asset_id, reviewer, marker_id or new_id("mrk"))
             if marker_id is None:
@@ -321,6 +342,24 @@ class Store:
                     "UPDATE review_markers SET time_ms = ?, note = ?, drawing = ?, resolved = ? "
                     "WHERE asset_id = ? AND reviewer = ? AND id = ?", (*values, *key),
                 )
+            if "recording" in changes:
+                wav = changes["recording"]
+                if wav is None:
+                    conn.execute("DELETE FROM review_recordings WHERE marker_id = ?", (key[2],))
+                    marker.pop("recording", None)
+                else:
+                    used = conn.execute(
+                        "SELECT COALESCE(SUM(length(wav)), 0) FROM review_recordings "
+                        "JOIN review_markers ON marker_id = id "
+                        "WHERE asset_id = ? AND reviewer = ? AND id != ?", key,
+                    ).fetchone()[0]
+                    if used + len(wav) > MAX_TIMELINE_AUDIO:
+                        raise MarkerLimit("当前视频的个人标记录音总量不能超过 128 MiB，请先移除部分录音。")
+                    conn.execute(
+                        "INSERT INTO review_recordings (marker_id, wav) VALUES (?, ?) "
+                        "ON CONFLICT(marker_id) DO UPDATE SET wav = excluded.wav", (key[2], wav),
+                    )
+                    marker["recording"] = _recording_info(len(wav))
             return marker
 
     def delete_marker(self, asset_id: str, reviewer: str, marker_id: str) -> bool:

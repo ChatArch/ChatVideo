@@ -1730,8 +1730,8 @@ routes.channels = async () => {
 
 // --------------------------------------------------------------- router
 routes.review = async (id) => {
-  const { reviewPage } = await import('./review.js');
-  return reviewPage(id, { h, api, toast, icon, report });
+  const [{reviewPage}, {recordingEditor}] = await Promise.all([import('./review.js'), import('./recording.js')]);
+  return reviewPage(id, { h, api, toast, icon, report, recordingEditor });
 };
 routes.demos = async (id) => {
   const { demosPage } = await import('./demos.js');

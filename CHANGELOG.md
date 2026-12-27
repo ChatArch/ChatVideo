@@ -1,5 +1,10 @@
 # 更新日志
 
+## 2026-12-27 · 0.6.0
+
+- 视频审片的修改意见支持按时间点录音或选取音频，显示当前台词、音量与时长，可试听、重录和下载 WAV。
+- 录音随标记保存，按账号和视频隔离。旧标记可直接补录，修改备注和圈画时保留录音。删除标记或素材会同步清理对应录音。
+
 ## 2026-12-25 · 0.5.1
 
 - 预留生数 Vidu（`vidu:viduq4-preview`、`vidu:viduq3-pro`、`vidu:viduq3-turbo`）与爱诗 拍我 AI / PixVerse（`pixverse:pixverse-v7`、`pixverse:pixverse-v6-max`、`pixverse:pixverse-v6`）模型通道（状态 `unintegrated`，不参与自动路由）。

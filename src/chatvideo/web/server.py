@@ -3,16 +3,18 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import logging
 import mimetypes
 import re
+import struct
 import time
 from datetime import datetime
 from functools import lru_cache
 from importlib import resources
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import quote as urlquote, urlsplit
 from typing import Any
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
@@ -30,6 +32,8 @@ from chatvideo.storyboard import Storyboard
 log = logging.getLogger("chatvideo.web")
 MAX_UPLOAD = 200 * 1024 * 1024
 MAX_MARKER_BODY = 256 * 1024
+MAX_RECORDING_BODY = 8 * 1024 * 1024
+MAX_WAV_BYTES = 44 + 60 * 48_000 * 2
 PRIVATE = {"Cache-Control": "private, no-store", "Vary": "Cookie"}
 STATIC = resources.files("chatvideo.web") / "static"
 
@@ -41,22 +45,71 @@ def _check_time(asset: dict[str, Any], value: int) -> None:
         raise HTTPException(400, "请使用视频时长内的整数毫秒。")
 
 
+def _decode_recording(encoded: str) -> bytes:
+    """Accept only the browser recorder's canonical 48 kHz mono PCM16 WAV."""
+    try:
+        wav = base64.b64decode(encoded, validate=True)
+    except ValueError:
+        raise HTTPException(400, "录音必须是 Base64 编码的 WAV。") from None
+    if len(wav) > MAX_WAV_BYTES:
+        raise HTTPException(413, "每条录音最长 60 秒。")
+    size = len(wav) - 44
+    if size <= 0 or size % 2 or base64.b64encode(wav).decode("ascii") != encoded:
+        raise HTTPException(400, "录音为空或编码无效。")
+    header = struct.pack(
+        "<4sI8sIHHIIHH4sI", b"RIFF", len(wav) - 8, b"WAVEfmt ", 16, 1, 1,
+        48_000, 96_000, 2, 16, b"data", size,
+    )
+    if wav[:44] != header:
+        raise HTTPException(400, "请使用 48 kHz 单声道 16 位 PCM WAV 录音。")
+    return wav
+
+
+def _recording_response(request: Request, marker_id: str, wav: bytes) -> Response:
+    headers = {
+        **PRIVATE, "X-Content-Type-Options": "nosniff", "Accept-Ranges": "bytes",
+        "Content-Disposition": f'inline; filename="{urlquote(marker_id, safe="")}.wav"',
+    }
+    # Audio players can probe only the first bytes before loading a saved take.
+    # Support a single range. No validators are issued for these private files.
+    match = re.fullmatch(r"bytes=([0-9]{0,19})-([0-9]{0,19})", request.headers.get("range", ""), re.I)
+    if not match or "if-range" in request.headers:
+        return Response(wav, media_type="audio/wav", headers=headers)
+    first, last = match.groups()
+    size = len(wav)
+    start = int(first) if first else max(0, size - int(last or 0))
+    end = min(size, int(last) + 1) if first and last else size
+    if start >= end:
+        return Response(status_code=416, headers={**headers, "Content-Range": f"bytes */{size}"})
+    headers["Content-Range"] = f"bytes {start}-{end - 1}/{size}"
+    return Response(wav[start:end], status_code=206, media_type="audio/wav", headers=headers)
+
+
 async def _marker_body(request: Request, asset: dict[str, Any], *, creating: bool) -> dict[str, Any]:
-    """Bound JSON before decoding strokes. Only accept normalized coordinates."""
+    """Bound JSON and keep the larger upload allowance exclusive to the audio field."""
     if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
         raise HTTPException(415, "请使用 JSON。")
+    uploading = request.query_params.get("recording") == "1"
+    limit = MAX_RECORDING_BODY if uploading else MAX_MARKER_BODY
     raw = bytearray()
     async for chunk in request.stream():
-        if len(raw) + len(chunk) > MAX_MARKER_BODY:
+        if len(raw) + len(chunk) > limit:
+            if uploading:
+                raise HTTPException(413, "带录音的标记不能超过 8 MiB。")
             raise HTTPException(413, "单条标记不能超过 256 KiB。")
         raw.extend(chunk)
     try:
         body = json.loads(raw)
     except (ValueError, RecursionError):
         raise HTTPException(400, "标记格式无效。") from None
-    if (not isinstance(body, dict) or not body or body.keys() - {"time_ms", "note", "drawing", "resolved"}
+    if (not isinstance(body, dict) or not body or body.keys() - {"time_ms", "note", "drawing", "resolved", "recording"}
             or (creating and "time_ms" not in body)):
         raise HTTPException(400, "标记缺少时间或包含未知字段。")
+    encoded = body.get("recording")
+    if encoded is not None and not isinstance(encoded, str):
+        raise HTTPException(400, "录音格式无效。")
+    if len(raw) - len(encoded or "") > MAX_MARKER_BODY:
+        raise HTTPException(413, "录音以外的标记内容不能超过 256 KiB。")
     if "time_ms" in body:
         _check_time(asset, body["time_ms"])
     note = body.get("note", "")
@@ -80,6 +133,8 @@ async def _marker_body(request: Request, asset: dict[str, Any], *, creating: boo
             if (not isinstance(point, list) or len(point) != 2
                     or any(type(v) not in (int, float) or not 0 <= v <= 1 for v in point)):
                 raise HTTPException(400, "坐标必须为 0 到 1 之间的两个数。")
+    if encoded is not None:
+        body["recording"] = await run_in_threadpool(_decode_recording, encoded)
     return body
 
 
@@ -466,11 +521,19 @@ def create_app(settings: Settings | None = None, *, auth=None, start_runner: boo
         review_video(asset_id, who)
         return JSONResponse({"markers": store.list_markers(asset_id, who.id)}, headers=PRIVATE)
 
+    @app.get("/api/assets/{asset_id}/markers/{marker_id}/recording.wav")
+    async def marker_recording(asset_id: str, marker_id: str, request: Request, who: Viewer = Depends(viewer)) -> Response:
+        review_video(asset_id, who)
+        wav = await run_in_threadpool(store.get_recording, asset_id, who.id, marker_id)
+        if wav is None:
+            raise HTTPException(404, "找不到标记录音。", headers=PRIVATE)
+        return _recording_response(request, marker_id, wav)
+
     async def save_marker(asset_id: str, request: Request, who: Viewer, marker_id: str | None = None) -> Response:
         asset = review_video(asset_id, who)
         changes = await _marker_body(request, asset, creating=marker_id is None)
         try:
-            marker = store.save_marker(asset_id, who.id, changes, marker_id)
+            marker = await run_in_threadpool(store.save_marker, asset_id, who.id, changes, marker_id)
         except MarkerLimit as exc:
             raise HTTPException(409, str(exc)) from None
         if marker is None:

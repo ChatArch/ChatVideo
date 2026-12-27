@@ -1,4 +1,4 @@
-// Private frame notes. Only the playhead, ink and text are stored, never a duplicate movie.
+// Private frame notes, ink and optional replacement takes. The movie stays untouched.
 const two = v => String(v).padStart(2, '0');
 function clock(seconds, fine = false) {
   const t = Math.max(0, Math.floor(seconds * 1000 + 0.01));
@@ -30,7 +30,7 @@ function download(blob, name) {
   setTimeout(() => URL.revokeObjectURL(a.href), 30000);
 }
 
-export async function reviewPage(id, { h, api, toast, icon, report, episode }) {
+export async function reviewPage(id, { h, api, toast, icon, report, episode, recordingEditor }) {
   const files = episode ? [episode.asset] : (await Promise.all(['final', 'video'].map(kind => api('/api/assets?kind=' + kind + '&limit=200'))))
     .flatMap(r => r.assets).sort((a, b) => b.created_at - a.created_at);
   if (!id) id = files[0]?.id;
@@ -78,6 +78,7 @@ export async function reviewPage(id, { h, api, toast, icon, report, episode }) {
   }
   function endEdit() {
     if (busy) return false;
+    draft?.recording?.dispose();
     draft = null;
     pointer = null;
     editor.hidden = ink.hidden = true;
@@ -86,7 +87,10 @@ export async function reviewPage(id, { h, api, toast, icon, report, episode }) {
     return true;
   }
   function leaveEdit() {
-    return !draft || (!busy && (!draft.dirty || confirm('放弃这条未保存的标记？')) && endEdit());
+    if (!draft) return true;
+    if (busy) return false;
+    if ((draft.dirty || draft.recording?.isBusy()) && !confirm('放弃未保存的修改和录音？')) return false;
+    return endEdit();
   }
   function jump(t, pause = true) {
     if (!leaveEdit()) return;
@@ -136,7 +140,7 @@ export async function reviewPage(id, { h, api, toast, icon, report, episode }) {
     const at = seconds => 'left:'+ Math.min(100,100*seconds/length())+'%';
     rail.replaceChildren(...chapters.slice(1).map(ch => h('i',{style:at(ch.start)})),
       ...markers.map(m => h('button',{class:'rv-dot'+(m.resolved?' fixed':''),style:at(m.time_ms/1000),
-        onclick:()=>openMarker(m),title:clock(m.time_ms/1000,true)+' '+(m.note || '截图标记'), 'aria-label':'标记 '+clock(m.time_ms/1000,true)})));
+        onclick:()=>openMarker(m),title:clock(m.time_ms/1000,true)+' '+(m.note || (m.recording ? '录音' : '截图标记')), 'aria-label':'标记 '+clock(m.time_ms/1000,true)})));
     slider.max = length();
   }
   function update() {
@@ -237,7 +241,7 @@ export async function reviewPage(id, { h, api, toast, icon, report, episode }) {
     }
     if (!markers.length) {
       list.append(h('div',{class:'rv-empty'},icon('review'),h('strong',{},'还没有标记'),
-        h('p',{},'暂停到有问题的画面，按 M 写备注或直接在画面上圈出细节。')));
+        h('p',{},recordingEditor ? '暂停到有问题的画面，按 M 写备注、录音或圈画。' : '暂停到有问题的画面，按 M 写备注或圈画。')));
       return;
     }
     list.append(h('div',{class:'rv-filter'},[['all','全部'],['todo','待处理'],['done','已处理']].map(([key,text])=>
@@ -253,7 +257,8 @@ export async function reviewPage(id, { h, api, toast, icon, report, episode }) {
         h('span',{class:'rv-shot'},img,sketch),
         h('span',{},h('span',{class:'rv-stamp'},h('time',{},clock(t,true)),
           h('small',{class:m.resolved?'resolved':''},m.resolved?'已处理':'待处理')),
-        h('strong',{},m.note || (m.drawing?.length ? '画面圈注' : '截图标记'))));
+        m.recording ? h('span',{class:'rv-rec-badge'},'录音 · '+(m.recording.duration_ms/1000).toFixed(1)+' 秒') : null,
+        m.note || !m.recording ? h('strong',{},m.note || (m.drawing?.length ? '画面圈注' : '截图标记')) : null));
       list.append(card);
     }
   }
@@ -262,6 +267,15 @@ export async function reviewPage(id, { h, api, toast, icon, report, episode }) {
     video.pause();
     video.currentTime=Math.min(length()-.001,m.time_ms/1000+.0001);
     mark(m);
+  }
+
+  function cueAt(ms) {
+    // A paused marker is snapped down to the video's frame grid. A cue
+    // selected from the dialogue list may start part-way through that frame.
+    const frameEnd=ms+1000/fps;
+    return cues.find(c => Math.round(c.start*1000)===ms) ||
+      cues.find(c => c.start*1000>ms && c.start*1000<frameEnd && c.end>c.start) ||
+      cues.find(c => c.start*1000<=ms && ms<c.end*1000);
   }
 
   function mark(m) {
@@ -276,7 +290,7 @@ export async function reviewPage(id, { h, api, toast, icon, report, episode }) {
     ink.hidden=false;
     fitInk();
     paint(ink,strokes);
-    const note=h('textarea',{maxLength:4000,rows:3,placeholder:'记录问题，例如护目镜的形状变了…',
+    const note=h('textarea',{maxLength:4000,rows:3,placeholder:recordingEditor ? '写下修改意见，或直接录下替换台词…' : '写下修改意见…',
       value:m?.note || '', 'aria-label':'标记备注',oninput:()=>draft.dirty=true});
     const resolved=h('input',{type:'checkbox',checked:!!m?.resolved,onchange:()=>draft.dirty=true});
     const palette=h('div',{class:'rv-palette'});
@@ -288,15 +302,25 @@ export async function reviewPage(id, { h, api, toast, icon, report, episode }) {
     colors();
     const cancel=()=>{if (leaveEdit()) {active=null;renderList();}};
     const save = button('保存标记',()=>commit(false),'保存标记（⌘ / Ctrl + Enter）','rv-primary');
+    const recording = draft.recording = recordingEditor?.({
+      h, marker:m, path, stamp:clock(draft.time_ms/1000,true),
+      cue:cueAt(draft.time_ms),
+      onChange:()=>{ draft.dirty=true; },
+      onLock:value=>{ save.disabled=busy || value; }
+    });
     async function commit(remove) {
       if (busy || !draft) return;
-      if (remove && !confirm('删除这条标记和圈画？')) return;
+      if (recording?.isBusy()) return toast('请先停止录音，等待处理完成');
+      if (remove && !confirm('删除这条标记及其圈画和录音？')) return;
       busy=true;
       save.disabled=true;
+      recording?.setLocked(true);
       note.disabled=resolved.disabled=true;
       try {
         const body={time_ms:draft.time_ms,note:note.value.trim(),drawing:strokes,resolved:resolved.checked};
-        const data=await api(path+'/markers'+(m?'/'+m.id:''),{method:remove?'DELETE':m?'PATCH':'POST',body:remove?undefined:body});
+        if (!remove && recording) body.recording=await recording.value();
+        const url=path+'/markers'+(m?'/'+m.id:'')+(body.recording?'?recording=1':'');
+        const data=await api(url,{method:remove?'DELETE':m?'PATCH':'POST',body:remove?undefined:body});
         markers=markers.filter(row=>row.id!==m?.id);
         if (!remove) markers.push(data);
         markers.sort((a,b)=>a.time_ms-b.time_ms);
@@ -308,10 +332,11 @@ export async function reviewPage(id, { h, api, toast, icon, report, episode }) {
         renderList();
         const selected=list.querySelector('.rv-note.on');
         if (selected) list.scrollTop=selected.offsetTop-55;
-        toast(remove?'已删除标记':'已保存标记和当前帧');
+        toast(remove?'已删除标记':data.recording?'已保存标记和录音':'已保存标记和当前帧');
       } finally {
         busy=false;
         save.disabled=note.disabled=resolved.disabled=false;
+        recording?.setLocked(false);
       }
     }
     note.onkeydown=e=>{
@@ -329,11 +354,11 @@ export async function reviewPage(id, { h, api, toast, icon, report, episode }) {
         h('div',{class:'rv-spacer'}),button('取消',cancel)),
       h('div',{class:'rv-inline rv-pen'},palette,h('span',{},'在画面上圈画'),h('div',{class:'rv-spacer'}),
         button('撤销',()=>{if (!busy && strokes.pop()){draft.dirty=true;paint(ink,strokes);}})),
-      note,
+      note, recording?.panel,
       h('div',{class:'rv-inline'},h('label',{},resolved,' 已处理'), h('div',{class:'rv-spacer'}),
         m?button('删除',()=>commit(true),'删除标记','rv-delete'):null,save)
     );
-    if (matchMedia('(min-width:900px)').matches) note.focus({preventScroll:true});
+    if (matchMedia('(min-width:900px)').matches) { editor.scrollTop=0; note.focus({preventScroll:true}); }
     else editor.scrollIntoView({block:'nearest'});
   }
 
@@ -367,7 +392,7 @@ export async function reviewPage(id, { h, api, toast, icon, report, episode }) {
   function hotkey(e) {
     if (e.isComposing || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key==='Escape' && draft) { leaveEdit();return; }
-    if (e.target.closest('input, textarea, select, [contenteditable="true"]')) return;
+    if (e.target.closest('input, textarea, select, audio, [contenteditable="true"]')) return;
     if (e.key===' ' && e.target.closest('button') && e.target.matches(':focus-visible')) return;
     const act={' ':toggle,ArrowLeft:()=>jump(video.currentTime-5),ArrowRight:()=>jump(video.currentTime+5),
       ',':()=>step(-1),'.':()=>step(1),m:()=>mark(),s:screenshot}[e.key.toLowerCase()];
@@ -407,10 +432,11 @@ export async function reviewPage(id, { h, api, toast, icon, report, episode }) {
     drawTimeline();
     update();
     window.addEventListener('keydown',hotkey,{signal:controller.signal});
-    window.addEventListener('beforeunload',e=>{if(draft?.dirty){e.preventDefault();e.returnValue='';}},{signal:controller.signal});
+    window.addEventListener('beforeunload',e=>{if(draft?.dirty || draft?.recording?.isBusy()){e.preventDefault();e.returnValue='';}},{signal:controller.signal});
     document.title=name+' · 视频审片';
   };
   root.dispose=()=>{
+    draft?.recording?.dispose();
     observer.disconnect();
     controller.abort();
     cancelAnimationFrame(raf);
