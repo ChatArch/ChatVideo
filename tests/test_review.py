@@ -1,8 +1,11 @@
 """Private per-viewer timelines and bounded previews. No provider or network calls."""
+import base64
 from concurrent.futures import ThreadPoolExecutor
-from types import SimpleNamespace
+import io
 import threading
 import time
+from types import SimpleNamespace
+import wave
 
 from fastapi import APIRouter, HTTPException
 from fastapi.testclient import TestClient
@@ -11,7 +14,7 @@ import pytest
 from chatvideo import media
 from chatvideo.config import Settings
 from chatvideo.store import Store
-from chatvideo.web.server import MAX_MARKER_BODY, create_app
+from chatvideo.web.server import MAX_MARKER_BODY, MAX_RECORDING_BODY, create_app
 
 
 class Login:
@@ -137,6 +140,136 @@ def test_timeline_quota_allows_edits_and_is_private(client):
     assert client.post(MARKS, headers=ADMIN, json={"time_ms": 0}).status_code == 200
     assert client.delete(MARKS + "/marker-1", headers=ALICE).status_code == 200
     assert client.post(MARKS, headers=ALICE, json={"time_ms": 0}).status_code == 200
+
+
+def _wav(samples=4800, *, rate=48000, channels=1, width=2):
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as audio:
+        audio.setparams((channels, width, rate, 0, "NONE", ""))
+        audio.writeframes(bytes(samples * channels * width))
+    return buffer.getvalue()
+
+
+def _encoded(wav):
+    return base64.b64encode(wav).decode("ascii")
+
+
+def test_marker_recording_lifecycle_and_isolation(client):
+    wav = _wav()
+    initial = {"time_ms": 135, "note": "改这里", "drawing": DRAWING, "resolved": True}
+    response = client.post(MARKS + "?recording=1", headers=ALICE, json={**initial, "recording": _encoded(wav)})
+    assert response.status_code == 200 and "no-store" in response.headers["cache-control"]
+    mark = response.json()
+    assert mark == {**initial, "id": mark["id"], "recording": {"duration_ms": 100, "bytes": len(wav)}}
+    path = MARKS + "/" + mark["id"]
+    url = path + "/recording.wav"
+    assert client.get(MARKS, headers=ALICE).json() == {"markers": [mark]}
+    assert client.get(MARKS, headers=ADMIN).json() == {"markers": []}
+    assert client.get(url).status_code == 401
+    assert client.get(url, headers=BOB).status_code == 403
+    assert client.get(url, headers=ADMIN).status_code == 404
+    assert client.get(url.replace("/video/", "/final/"), headers=ALICE).status_code == 404
+    assert client.get(url.replace("/video/", "/image/"), headers=ALICE).status_code == 400
+    assert client.patch(path, headers=ADMIN, json={"recording": None}).status_code == 404
+    assert client.patch(path, headers={"user": "alice"}, json={"recording": None}).status_code == 403
+    assert client.patch(path, headers=ALICE, json={"note": "保留"}).json() == {**mark, "note": "保留"}
+    hear = client.get(url, headers=ALICE)
+    assert hear.content == wav and hear.headers["content-type"] == "audio/wav"
+    assert hear.headers["cache-control"] == "private, no-store" and hear.headers["vary"] == "Cookie"
+    assert mark["id"] + ".wav" in hear.headers["content-disposition"]
+    replacement = _wav(12000)
+    changed = client.patch(path + "?recording=1", headers=ALICE, json={"recording": _encoded(replacement)}).json()
+    assert changed == {**mark, "note": "保留", "recording": {"duration_ms": 250, "bytes": len(replacement)}}
+    assert client.get(url, headers=ALICE).content == replacement
+    cleared = client.patch(path, headers=ALICE, json={"recording": None}).json()
+    assert cleared == {**initial, "id": mark["id"], "note": "保留"}
+    assert client.get(url, headers=ALICE).status_code == 404
+
+
+def test_add_recording_to_legacy_marker_and_cascade(client):
+    store = client.app.state.store
+    old = client.post(MARKS, headers=ALICE, json={"time_ms": 33, "note": "原意见"}).json()
+    with store.tx() as conn:  # Simulate the existing schema on first startup after upgrade.
+        conn.execute("DROP TABLE review_recordings")
+    reopened = Store(store.path)
+    try:
+        assert reopened.list_markers("video", "alice") == [old]
+        path = MARKS + "/" + old["id"]
+        audio = {"recording": _encoded(_wav())}
+        assert client.patch(path + "?recording=1", headers=ALICE, json=audio).status_code == 200
+        assert reopened.get_recording("video", "alice", old["id"]) == _wav()
+        assert reopened.list_markers("video", "alice")[0]["note"] == old["note"]
+        assert client.delete(path, headers=ALICE).status_code == 200
+        with reopened.tx() as conn:
+            assert conn.execute("SELECT count(*) FROM review_recordings").fetchone()[0] == 0
+        for headers in (ALICE, ADMIN):
+            assert client.post(MARKS + "?recording=1", headers=headers, json={**audio, "time_ms": 2}).status_code == 200
+        assert client.delete(ASSET, headers=ALICE).status_code == 200
+        with reopened.tx() as conn:
+            assert conn.execute("SELECT count(*) FROM review_recordings").fetchone()[0] == 0
+    finally:
+        reopened.close()
+
+
+def test_recording_player_ranges_require_same_reviewer(client):
+    wav = _wav()
+    mark = client.post(MARKS + "?recording=1", headers=ALICE, json={"time_ms": 1, "recording": _encoded(wav)}).json()
+    url = MARKS + "/" + mark["id"] + "/recording.wav"
+    for request_range, start, end in [("0-1", 0, 2), ("38-", 38, len(wav)), ("-16", len(wav) - 16, len(wav))]:
+        response = client.get(url, headers={**ALICE, "Range": "bytes=" + request_range})
+        assert response.status_code == 206 and response.content == wav[start:end]
+        assert response.headers["content-range"] == f"bytes {start}-{end-1}/{len(wav)}"
+        assert "no-store" in response.headers["cache-control"]
+    assert client.get(url, headers={**ALICE, "Range": f"bytes={len(wav)}-"}).status_code == 416
+    assert client.get(url, headers={**ADMIN, "Range": "bytes=0-1"}).status_code == 404
+
+
+def test_invalid_recording_never_overwrites_existing_marker(client):
+    wav = _wav()
+    old = client.post(MARKS + "?recording=1", headers=ALICE, json={"time_ms": 2, "recording": _encoded(wav)}).json()
+    path = MARKS + "/" + old["id"]
+    invalid = [True, {}, 2, "", "data:audio/wav;base64," + _encoded(wav), "中文", _encoded(wav) + "\n",
+               _encoded(_wav(0)), _encoded(_wav(rate=44100)), _encoded(_wav(channels=2)), _encoded(_wav(width=1)),
+               _encoded(wav[1:]), _encoded(wav[:-2]), _encoded(wav + b"00"), _encoded(wav[:36] + b"LIST" + wav[40:])]
+    for recording in invalid:
+        response = client.patch(path + "?recording=1", headers=ALICE, json={"note": "changed", "recording": recording})
+        assert response.status_code == 400
+    assert client.get(path + "/recording.wav", headers=ALICE).content == wav
+    assert client.get(MARKS, headers=ALICE).json() == {"markers": [old]}
+
+
+def test_recording_duration_and_separate_body_budgets(client):
+    url = MARKS + "?recording=1"
+    headers = {**ALICE, "content-type": "application/json"}
+    padded = b" " * MAX_MARKER_BODY + b'{"time_ms":1,"recording":null}'
+    assert client.post(url, headers=headers, content=padded).status_code == 413
+    assert client.post(url, headers=headers, content=b" " * (MAX_RECORDING_BODY + 1)).status_code == 413
+    over = {"time_ms": 0, "recording": _encoded(_wav(60 * 48000 + 1))}
+    assert client.post(url, headers=ALICE, json=over).status_code == 413
+    full = {"time_ms": 0, "recording": _encoded(_wav(60 * 48000))}
+    assert client.post(MARKS, headers=ALICE, json=full).status_code == 413
+    assert client.get(MARKS, headers=ALICE).json()["markers"] == []
+    response = client.post(url, headers=ALICE, json=full)
+    assert response.json()["recording"] == {"duration_ms": 60000, "bytes": 5760044}
+
+
+def test_recording_quota_by_reviewer_and_asset_is_atomic(client, monkeypatch):
+    wav = _wav()
+    monkeypatch.setattr("chatvideo.store.MAX_TIMELINE_AUDIO", len(wav))
+    url = MARKS + "?recording=1"
+    body = {"time_ms": 500, "recording": _encoded(wav)}
+    mark = client.post(url, headers=ALICE, json=body).json()
+    path = MARKS + "/" + mark["id"] + "?recording=1"
+    assert client.patch(path, headers=ALICE, json=body).json() == mark
+    assert client.post(url, headers=ALICE, json=body).status_code == 409
+    over = {"time_ms": 42, "note": "changed", "recording": _encoded(_wav(4801))}
+    assert client.patch(path, headers=ALICE, json=over).status_code == 409
+    assert client.get(MARKS, headers=ALICE).json()["markers"] == [mark]
+    assert client.app.state.store.get_recording("video", "alice", mark["id"]) == wav
+    assert client.post(url, headers=ADMIN, json=body).status_code == 200
+    assert client.post(url.replace("/video/", "/final/"), headers=ALICE, json=body).status_code == 200
+    assert client.patch(path, headers=ALICE, json={"recording": None}).status_code == 200
+    assert client.post(url, headers=ALICE, json=body).status_code == 200
 
 
 def test_preview_uses_real_video_with_cache_and_no_extra_assets(client, monkeypatch):

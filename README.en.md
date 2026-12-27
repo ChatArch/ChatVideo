@@ -22,6 +22,12 @@ ChatArch video workbench: one entry point to several cloud models and local GPU 
 
 Open Review on a video or final in the Library or Storyboard, or switch videos in the review workspace. A direct link at `/review/{asset_id}` returns to the clip after login. Space plays or pauses, arrows skip five seconds and comma/period step by one frame at the detected rate (25 fps fallback). Pin a frame to compare it with a different moment. M pauses and starts a marker. Draw on the picture, add a note and save. S downloads a full-size PNG with the visible strokes. Reopen, edit, resolve, delete or export markers as JSON. Each viewer's timeline is private to that account and video. Previews come from the original video, which stays untouched.
 
+### Attach a voice take to a marker
+
+Press **M** or reopen an existing marker. The editor shows the current line when one is available. Select **Start recording**, grant microphone access, then stop and listen. You can record again, choose a file or paste an audio file. Only **Save marker** uploads the take. Each marker holds one take of up to 60 seconds. File imports are limited to 16 MiB. Microphone access requires HTTPS or localhost.
+
+Reopen the marker to download a timestamped 48 kHz mono PCM16 WAV. Editing the note or drawing keeps the take. Remove the recording and save to clear just the audio. Cancelling keeps the previous version. Deleting a marker deletes its recording. Each reviewer has 128 MiB per video. JSON exports list audio size and duration. Download the audio separately for editing. The original video remains intact.
+
 ## Video inputs and billing
 
 Generate or edit stills separately with [ChatImg](https://github.com/ChatArch/ChatImg) (`chatimg gen`, `--reference` for edits). Upload existing images as frames or references. [ChatVoice](https://github.com/ChatArch/ChatVoice) handles narration.
